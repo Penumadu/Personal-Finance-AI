@@ -11,7 +11,7 @@ if _BACKEND_DIR not in sys.path:
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from routers import mortgage, credit_card, debt, income
+from routers import mortgage, credit_card, debt, income, chat
 
 app = FastAPI(
     title="Personal Finance Assistant API",
@@ -33,6 +33,7 @@ app.include_router(mortgage.router, prefix="/api/v1/mortgage", tags=["Mortgage"]
 app.include_router(credit_card.router, prefix="/api/v1/cards", tags=["Credit Cards"])
 app.include_router(debt.router, prefix="/api/v1/debts", tags=["Debt"])
 app.include_router(income.router, prefix="/api/v1/income", tags=["Income"])
+app.include_router(chat.router, prefix="/api/v1/chat", tags=["AI Chat"])
 
 @app.get("/")
 async def root():

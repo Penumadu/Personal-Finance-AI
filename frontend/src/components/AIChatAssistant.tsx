@@ -1,12 +1,15 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { MessageSquare, X, Send, Sparkles, ArrowRight } from 'lucide-react';
+import { MessageSquare, X, Send, Sparkles, ArrowRight, Loader2 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
+import { getMonthlyIncome, getMonthlyExpenses } from '../lib/financeMath';
 import type { Page } from './AIInsights';
 
 interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   text: string;
+  source?: 'gemini' | 'local';
+  model?: string;
   actionLabel?: string;
   actionPage?: Page;
 }
@@ -23,9 +26,11 @@ const QUICK_PROMPTS = [
 ];
 
 const AIChatAssistant: React.FC<AIChatAssistantProps> = ({ onNavigate }) => {
-  const { investments, income, creditCards, debts, mortgages, transactions, budgets } = useFinance();
+  const { investments, income, creditCards, debts, mortgages, transactions, budgets, preferences } = useFinance();
   const [isOpen, setIsOpen] = useState(false);
   const [input, setInput] = useState('');
+  const [isThinking, setIsThinking] = useState(false);
+  const [activeEngine, setActiveEngine] = useState<'gemini' | 'local'>('gemini');
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'welcome',
@@ -37,9 +42,82 @@ const AIChatAssistant: React.FC<AIChatAssistantProps> = ({ onNavigate }) => {
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, isOpen]);
+  }, [messages, isOpen, isThinking]);
 
-  const buildReply = (question: string): Omit<ChatMessage, 'id' | 'role'> => {
+  const inferAction = (question: string): { actionLabel?: string; actionPage?: Page } => {
+    const q = question.toLowerCase();
+    if (q.includes('mortgage') || q.includes('refinance') || q.includes('house')) {
+      return { actionLabel: 'Open Mortgage Analyzer', actionPage: 'mortgage' };
+    }
+    if (q.includes('credit') || q.includes('card') || q.includes('utilization')) {
+      return { actionLabel: 'Open Credit Card Optimizer', actionPage: 'credit-card' };
+    }
+    if (q.includes('debt') || q.includes('payoff') || q.includes('avalanche') || q.includes('snowball')) {
+      return { actionLabel: 'Open Debt Payoff Planner', actionPage: 'debt' };
+    }
+    if (q.includes('emergency') || q.includes('saving') || q.includes('invest') || q.includes('tfsa') || q.includes('rrsp')) {
+      return { actionLabel: 'Manage Investments', actionPage: 'investments' };
+    }
+    if (q.includes('budget') || q.includes('spend')) {
+      return { actionLabel: 'Open Budget Analyzer', actionPage: 'budget' };
+    }
+    if (q.includes('income') || q.includes('salary') || q.includes('tax')) {
+      return { actionLabel: 'Open Income Tracker', actionPage: 'income' };
+    }
+    if (q.includes('net worth') || q.includes('asset') || q.includes('wealth')) {
+      return { actionLabel: 'View Dashboard', actionPage: 'dashboard' };
+    }
+    return { actionLabel: 'View AI Insights', actionPage: 'insights' };
+  };
+
+  const buildPortfolioSnapshot = () => {
+    const totalInvestments = investments.reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
+    const totalPropValue = mortgages.reduce((s, m) => s + (parseFloat(m.propertyValue) || 0), 0);
+    const totalAssets = totalInvestments + totalPropValue;
+    const ccDebt = creditCards.reduce((s, c) => s + (parseFloat(c.balance) || 0), 0);
+    const loanDebt = debts.reduce((s, d) => s + (parseFloat(d.balance) || 0), 0);
+    const mortDebt = mortgages.reduce((s, m) => s + (parseFloat(m.currentBalance) || 0), 0);
+    const totalDebts = ccDebt + loanDebt + mortDebt;
+    const monthlyIncome = getMonthlyIncome(income);
+    const outflows = getMonthlyExpenses(transactions, mortgages, debts, creditCards, budgets);
+
+    return {
+      currency: preferences.currency,
+      net_worth: Math.round(totalAssets - totalDebts),
+      total_assets: Math.round(totalAssets),
+      total_liabilities: Math.round(totalDebts),
+      monthly_gross_income: Math.round(monthlyIncome),
+      monthly_outflow: Math.round(outflows.totalMonthlyOutflow),
+      mortgages: mortgages.map((m) => ({
+        name: m.name,
+        balance: m.currentBalance,
+        rate_percent: m.interestRate,
+        loan_type: m.loanType,
+        renewal_date: m.renewalDate,
+        monthly_payment: m.monthlyPayment,
+      })),
+      credit_cards: creditCards.map((c) => ({
+        name: c.card_name,
+        balance: c.balance,
+        apr_percent: c.apr,
+        limit: c.credit_limit,
+      })),
+      debts: debts.map((d) => ({
+        name: d.name,
+        balance: d.balance,
+        apr_percent: d.interest_rate,
+        min_payment: d.minimum_payment,
+      })),
+      investments: investments.map((i) => ({
+        name: i.name,
+        type: i.type,
+        value: i.value,
+        return_rate_percent: i.return_rate,
+      })),
+    };
+  };
+
+  const buildLocalReply = (question: string): Omit<ChatMessage, 'id' | 'role'> => {
     const q = question.toLowerCase();
 
     const totalInvestments = investments.reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
@@ -51,21 +129,13 @@ const AIChatAssistant: React.FC<AIChatAssistantProps> = ({ onNavigate }) => {
     const mortDebt = mortgages.reduce((s, m) => s + (parseFloat(m.currentBalance) || 0), 0);
     const totalDebts = ccDebt + loanDebt + mortDebt;
     const netWorth = totalAssets - totalDebts;
-
-    const monthlyIncome = income.reduce((sum, inc) => {
-      const amt = parseFloat(inc.amount) || 0;
-      if (inc.frequency === 'weekly') return sum + amt * 4.33;
-      if (inc.frequency === 'biweekly') return sum + amt * 2.17;
-      if (inc.frequency === 'yearly') return sum + amt / 12;
-      if (inc.frequency === 'quarterly') return sum + amt * 0.33;
-      return sum + amt;
-    }, 0);
+    const monthlyIncome = getMonthlyIncome(income);
 
     if (q.includes('net worth') || q.includes('asset') || q.includes('wealth')) {
       return {
         text: `Your current Net Worth is $${Math.round(netWorth).toLocaleString()} ($${Math.round(totalAssets).toLocaleString()} in assets minus $${Math.round(totalDebts).toLocaleString()} in liabilities). Investments make up $${Math.round(totalInvestments).toLocaleString()} and real estate is $${Math.round(totalPropValue).toLocaleString()}.`,
-        actionLabel: 'View Dashboard',
-        actionPage: 'dashboard',
+        source: 'local',
+        ...inferAction(question),
       };
     }
 
@@ -73,8 +143,8 @@ const AIChatAssistant: React.FC<AIChatAssistantProps> = ({ onNavigate }) => {
       if (mortgages.length === 0) {
         return {
           text: "You don't have any mortgages tracked yet. Add a property in the Mortgage Analyzer to get refinance and amortization insights.",
-          actionLabel: 'Open Mortgage Analyzer',
-          actionPage: 'mortgage',
+          source: 'local',
+          ...inferAction(question),
         };
       }
       const highest = [...mortgages].sort((a, b) => parseFloat(b.interestRate) - parseFloat(a.interestRate))[0];
@@ -85,14 +155,14 @@ const AIChatAssistant: React.FC<AIChatAssistantProps> = ({ onNavigate }) => {
         const monthlySave = Math.round(((bal * (rate - market)) / 100) / 12);
         return {
           text: `Your ${highest.name} mortgage is at ${rate}% ($${bal.toLocaleString()} balance). Compared to a ~${market}% market rate, refinancing could save you roughly $${monthlySave.toLocaleString()}/month—check your renewal date (${highest.renewalDate}) to weigh any prepayment penalty.`,
-          actionLabel: 'Analyze Mortgage',
-          actionPage: 'mortgage',
+          source: 'local',
+          ...inferAction(question),
         };
       }
       return {
         text: `Your highest mortgage rate is ${rate}% on ${highest.name}, which is fairly competitive against ~${market}% market rates. Keep an eye on your renewal date (${highest.renewalDate}) and consider accelerated bi-weekly payments.`,
-        actionLabel: 'Open Mortgage Analyzer',
-        actionPage: 'mortgage',
+        source: 'local',
+        ...inferAction(question),
       };
     }
 
@@ -101,6 +171,7 @@ const AIChatAssistant: React.FC<AIChatAssistantProps> = ({ onNavigate }) => {
       if (nonMortDebt === 0) {
         return {
           text: 'Great news—you currently have $0 in credit card and loan debt! Focus on maximizing your TFSA/RRSP investments.',
+          source: 'local',
           actionLabel: 'Track Investments',
           actionPage: 'investments',
         };
@@ -111,8 +182,8 @@ const AIChatAssistant: React.FC<AIChatAssistantProps> = ({ onNavigate }) => {
         : '';
       return {
         text: `You have $${Math.round(nonMortDebt).toLocaleString()} in non-mortgage debt ($${Math.round(ccDebt).toLocaleString()} credit cards + $${Math.round(loanDebt).toLocaleString()} loans). ${tip} Using the Avalanche method (highest APR first) will minimize total interest paid.`,
-        actionLabel: 'Open Debt Payoff Planner',
-        actionPage: 'debt',
+        source: 'local',
+        ...inferAction(question),
       };
     }
 
@@ -125,8 +196,8 @@ const AIChatAssistant: React.FC<AIChatAssistantProps> = ({ onNavigate }) => {
       const monthsCovered = monthlyBudget > 0 ? (liquidSavings / monthlyBudget).toFixed(1) : '0';
       return {
         text: `You have $${Math.round(liquidSavings).toLocaleString()} in liquid savings, covering ~${monthsCovered} months of your $${Math.round(monthlyBudget).toLocaleString()}/mo budget. Recommended 3-month target is $${Math.round(target).toLocaleString()}. Total investments stand at $${Math.round(totalInvestments).toLocaleString()}.`,
-        actionLabel: 'Manage Investments',
-        actionPage: 'investments',
+        source: 'local',
+        ...inferAction(question),
       };
     }
 
@@ -134,33 +205,65 @@ const AIChatAssistant: React.FC<AIChatAssistantProps> = ({ onNavigate }) => {
       const totalTx = transactions.reduce((s, t) => s + (parseFloat(t.amount) || 0), 0);
       return {
         text: `Your estimated monthly income is $${Math.round(monthlyIncome).toLocaleString()}. You have ${transactions.length} logged transactions totaling $${totalTx.toFixed(2)}. Check Budget Analyzer for category-by-category limits.`,
-        actionLabel: 'Open Budget Analyzer',
-        actionPage: 'budget',
+        source: 'local',
+        ...inferAction(question),
       };
     }
 
     return {
       text: `Here's a quick snapshot: Net Worth is $${Math.round(netWorth).toLocaleString()}, Monthly Income is $${Math.round(monthlyIncome).toLocaleString()}, and Total Debt is $${Math.round(totalDebts).toLocaleString()}. Ask me about your mortgage, debt payoff, emergency fund, or budget for tailored advice!`,
-      actionLabel: 'View AI Insights',
-      actionPage: 'insights',
+      source: 'local',
+      ...inferAction(question),
     };
   };
 
-  const handleSend = (textToSend?: string) => {
+  const handleSend = async (textToSend?: string) => {
     const text = (textToSend ?? input).trim();
-    if (!text) return;
+    if (!text || isThinking) return;
 
     const userMsg: ChatMessage = { id: `u-${Date.now()}`, role: 'user', text };
-    const reply = buildReply(text);
-    const botMsg: ChatMessage = { id: `a-${Date.now() + 1}`, role: 'assistant', ...reply };
-
-    setMessages((prev) => [...prev, userMsg, botMsg]);
+    const nextHistory = [...messages, userMsg];
+    setMessages(nextHistory);
     if (!textToSend) setInput('');
+    setIsThinking(true);
+
+    const apiBase = import.meta.env.VITE_API_URL || '';
+    try {
+      const res = await fetch(`${apiBase}/api/v1/chat/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: text,
+          history: nextHistory.slice(-6).map((m) => ({ role: m.role, text: m.text })),
+          portfolio_context: buildPortfolioSnapshot(),
+        }),
+      });
+
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      setActiveEngine('gemini');
+      const botMsg: ChatMessage = {
+        id: `a-${Date.now() + 1}`,
+        role: 'assistant',
+        text: data.reply,
+        source: 'gemini',
+        model: data.model,
+        ...inferAction(text),
+      };
+      setMessages((prev) => [...prev, botMsg]);
+    } catch {
+      // Automatic fallback to local portfolio analyzer if backend or GOOGLE_API_KEY is unavailable
+      setActiveEngine('local');
+      const reply = buildLocalReply(text);
+      const botMsg: ChatMessage = { id: `a-${Date.now() + 1}`, role: 'assistant', ...reply };
+      setMessages((prev) => [...prev, botMsg]);
+    } finally {
+      setIsThinking(false);
+    }
   };
 
   return (
     <>
-      {/* Floating Toggle Button */}
       {!isOpen && (
         <button
           onClick={() => setIsOpen(true)}
@@ -172,14 +275,18 @@ const AIChatAssistant: React.FC<AIChatAssistantProps> = ({ onNavigate }) => {
         </button>
       )}
 
-      {/* Chat Drawer */}
       {isOpen && (
         <div className="fixed bottom-20 lg:bottom-6 right-4 sm:right-6 z-50 w-[calc(100vw-2rem)] sm:w-96 h-[500px] max-h-[75vh] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl flex flex-col overflow-hidden">
           <div className="px-4 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 text-white flex items-center justify-between">
             <div className="flex items-center gap-2">
               <MessageSquare className="w-5 h-5" />
               <div>
-                <h3 className="text-sm font-bold leading-tight">FinanceAI Advisor</h3>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-bold leading-tight">FinanceAI Advisor</h3>
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/20 font-medium">
+                    {activeEngine === 'gemini' ? 'Gemini AI' : 'Local Mode'}
+                  </span>
+                </div>
                 <p className="text-[11px] text-blue-100">Context-aware portfolio assistant</p>
               </div>
             </div>
@@ -192,7 +299,7 @@ const AIChatAssistant: React.FC<AIChatAssistantProps> = ({ onNavigate }) => {
             {messages.map((m) => (
               <div key={m.id} className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
                 <div
-                  className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
+                  className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-line ${
                     m.role === 'user'
                       ? 'bg-blue-600 text-white rounded-br-sm'
                       : 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-200/70 dark:border-slate-700 rounded-bl-sm shadow-sm'
@@ -214,23 +321,28 @@ const AIChatAssistant: React.FC<AIChatAssistantProps> = ({ onNavigate }) => {
                 )}
               </div>
             ))}
+            {isThinking && (
+              <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Analyzing your portfolio...</span>
+              </div>
+            )}
             <div ref={endRef} />
           </div>
 
-          {/* Quick Prompts */}
           <div className="px-3 py-2 border-t border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900 flex gap-1.5 overflow-x-auto no-scrollbar">
             {QUICK_PROMPTS.map((p) => (
               <button
                 key={p}
                 onClick={() => handleSend(p)}
-                className="shrink-0 text-[11px] px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-blue-50 hover:text-blue-700 transition-colors"
+                disabled={isThinking}
+                className="shrink-0 text-[11px] px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-blue-50 hover:text-blue-700 transition-colors disabled:opacity-50"
               >
                 {p}
               </button>
             ))}
           </div>
 
-          {/* Input */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -243,11 +355,13 @@ const AIChatAssistant: React.FC<AIChatAssistantProps> = ({ onNavigate }) => {
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder="Ask about your finances..."
-              className="flex-1 text-sm px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-blue-500/30"
+              disabled={isThinking}
+              className="flex-1 text-sm px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 outline-none focus:ring-2 focus:ring-blue-500/30 disabled:opacity-60"
             />
             <button
               type="submit"
-              className="p-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl transition-colors"
+              disabled={isThinking}
+              className="p-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl transition-colors disabled:opacity-50"
               aria-label="Send message"
             >
               <Send className="w-4 h-4" />
