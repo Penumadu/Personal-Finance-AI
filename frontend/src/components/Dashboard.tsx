@@ -407,6 +407,110 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
         </div>
       </div>
 
+      {/* Total Outstanding Mortgages & Other Loans */}
+      <Card
+        title="Total Outstanding Loans & Liabilities"
+        subtitle="Combined live mortgage balances, installment loans, and credit card debt"
+        headerAction={
+          <span className="text-xs font-bold px-3 py-1 rounded-full bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 tabular-nums">
+            Total Debt: {formatMoney(totalDebts, currency)}
+          </span>
+        }
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <button
+            type="button"
+            onClick={() => onNavigate?.('mortgage')}
+            className="p-4 rounded-2xl border border-indigo-100 dark:border-indigo-900/50 bg-indigo-50/60 dark:bg-indigo-950/25 text-left hover:shadow-sm transition-all"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                <Building2 className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
+                Mortgage Loans
+              </span>
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-indigo-100/80 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300 tabular-nums">
+                {mortgages.length} {mortgages.length === 1 ? 'loan' : 'loans'}
+              </span>
+            </div>
+            <p className="text-xl font-heading font-bold tabular-nums text-slate-900 dark:text-white mt-2">
+              {formatMoney(totalLiveMortgageBalance, currency)}
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 truncate tabular-nums">
+              {mortgageSnaps.length > 0
+                ? mortgageSnaps.map((x) => `${x.m.name}: ${formatMoney(x.snap.liveBalance, currency)}`).join(' · ')
+                : 'No active mortgages'}
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate?.('debt')}
+            className="p-4 rounded-2xl border border-amber-100 dark:border-amber-900/50 bg-amber-50/60 dark:bg-amber-950/25 text-left hover:shadow-sm transition-all"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                <Wallet className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                Other Loans
+              </span>
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100/80 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 tabular-nums">
+                {debts.length} {debts.length === 1 ? 'loan' : 'loans'}
+              </span>
+            </div>
+            <p className="text-xl font-heading font-bold tabular-nums text-slate-900 dark:text-white mt-2">
+              {formatMoney(totalLoansBalance, currency)}
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 truncate tabular-nums">
+              {debts.length > 0
+                ? debts.map((d) => `${d.name}: ${formatMoney(parseFloat(d.balance) || 0, currency)}`).join(' · ')
+                : 'No auto, student, or personal loans'}
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate?.('debt')}
+            className="p-4 rounded-2xl border border-rose-100 dark:border-rose-900/50 bg-rose-50/60 dark:bg-rose-950/25 text-left hover:shadow-sm transition-all"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                <CreditCard className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" aria-hidden="true" />
+                Credit Cards
+              </span>
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-100/80 dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 tabular-nums">
+                {creditCards.length} {creditCards.length === 1 ? 'card' : 'cards'}
+              </span>
+            </div>
+            <p className="text-xl font-heading font-bold tabular-nums text-slate-900 dark:text-white mt-2">
+              {formatMoney(totalCreditBalance, currency)}
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 truncate tabular-nums">
+              {creditCards.length > 0
+                ? `${creditUtilization.toFixed(1)}% utilization across ${formatMoney(totalCreditLimit, currency)} limit`
+                : 'No credit card balances'}
+            </p>
+          </button>
+
+          <div className="p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-[#F4F6F9]/80 dark:bg-slate-800/50 text-left">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                <Scale className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" aria-hidden="true" />
+                All Outstanding Loans
+              </span>
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200 tabular-nums">
+                {debtRatio.toFixed(0)}% of assets
+              </span>
+            </div>
+            <p className="text-xl font-heading font-bold tabular-nums text-red-600 dark:text-red-400 mt-2">
+              {formatMoney(totalDebts, currency)}
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 truncate tabular-nums">
+              Mortgages {totalDebts > 0 ? ((totalLiveMortgageBalance / totalDebts) * 100).toFixed(0) : 0}% · Other{' '}
+              {totalDebts > 0 ? (((totalLoansBalance + totalCreditBalance) / totalDebts) * 100).toFixed(0) : 0}%
+            </p>
+          </div>
+        </div>
+      </Card>
+
       {/* Outcrowd Signature Color-Coded Progress Blocks */}
       <Card
         title="Monthly Outflow Allocation"

@@ -51,6 +51,8 @@ type Property = MortgageItem;
 const MortgageAnalyzer: React.FC = () => {
   const {
     mortgages: properties,
+    debts,
+    creditCards,
     addMortgage,
     updateMortgage,
     removeMortgage,
@@ -414,6 +416,10 @@ const MortgageAnalyzer: React.FC = () => {
     (sum, p) => sum + (snapshotsById[p.id]?.liveBalance ?? (parseFloat(p.currentBalance) || 0)),
     0
   );
+  const totalMonthlyMortgagePI = properties.reduce(
+    (sum, p) => sum + (snapshotsById[p.id]?.currentMonthPayment ?? (parseFloat(p.monthlyPayment) || 0)),
+    0
+  );
   const totalEquity = totalPortfolioValue - totalLiveMortgageBalance;
   const weightedAvgRate =
     totalLiveMortgageBalance > 0
@@ -424,6 +430,12 @@ const MortgageAnalyzer: React.FC = () => {
           return sum + effRate * bal;
         }, 0) / totalLiveMortgageBalance
       : 0;
+
+  const totalOtherLoansBalance = debts.reduce((sum, d) => sum + (parseFloat(d.balance) || 0), 0);
+  const totalOtherLoansPayment = debts.reduce((sum, d) => sum + (parseFloat(d.minimum_payment) || 0), 0);
+  const totalCreditCardBalance = creditCards.reduce((sum, cc) => sum + (parseFloat(cc.balance) || 0), 0);
+  const totalNonMortgageDebt = totalOtherLoansBalance + totalCreditCardBalance;
+  const totalAllOutstandingLoans = totalLiveMortgageBalance + totalNonMortgageDebt;
 
   const exportScheduleCsv = () => {
     if (!selectedProperty || !selectedSnapshot) return;
@@ -486,10 +498,10 @@ const MortgageAnalyzer: React.FC = () => {
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
         {[
           { label: 'Portfolio Value', value: formatMoney(totalPortfolioValue, currency), color: 'text-slate-900 dark:text-slate-50' },
-          { label: 'Live Balance Today', value: formatMoney(totalLiveMortgageBalance, currency), color: 'text-red-600 dark:text-red-400' },
+          { label: 'Outstanding Mortgages', value: formatMoney(totalLiveMortgageBalance, currency), color: 'text-red-600 dark:text-red-400' },
+          { label: 'Other Loans & Cards', value: formatMoney(totalNonMortgageDebt, currency), color: 'text-amber-600 dark:text-amber-400' },
+          { label: 'Total All Loans', value: formatMoney(totalAllOutstandingLoans, currency), color: 'text-rose-700 dark:text-rose-400' },
           { label: 'Live Home Equity', value: formatMoney(totalEquity, currency), color: 'text-emerald-700 dark:text-emerald-400' },
-          { label: 'Avg. Interest Rate', value: `${weightedAvgRate.toFixed(2)}%`, color: 'text-blue-700 dark:text-blue-400' },
-          { label: 'Properties', value: `${properties.length}`, color: 'text-slate-900 dark:text-slate-50' },
         ].map((stat) => (
           <div
             key={stat.label}
@@ -500,6 +512,87 @@ const MortgageAnalyzer: React.FC = () => {
           </div>
         ))}
       </div>
+
+      {/* Total Outstanding Mortgage Loans & Other Loans Breakdown */}
+      <Card
+        title="Household Outstanding Loans Summary"
+        subtitle={`Combined debt load across ${properties.length} mortgage${properties.length === 1 ? '' : 's'}, ${debts.length} installment loan${debts.length === 1 ? '' : 's'}, and ${creditCards.length} credit card${creditCards.length === 1 ? '' : 's'}`}
+        headerAction={
+          <span className="text-xs font-bold px-3 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 tabular-nums">
+            Avg Mortgage Rate: {weightedAvgRate.toFixed(2)}%
+          </span>
+        }
+      >
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="p-4 rounded-xl border border-indigo-100 dark:border-indigo-900/50 bg-indigo-50/50 dark:bg-indigo-950/20">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">Mortgage Loans ({properties.length})</span>
+              <span className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 tabular-nums">
+                {formatMoney(totalMonthlyMortgagePI, currency)}/mo P&amp;I
+              </span>
+            </div>
+            <p className="text-lg font-heading font-bold tabular-nums text-slate-900 dark:text-white mt-1.5">
+              {formatMoney(totalLiveMortgageBalance, currency)}
+            </p>
+            <div className="mt-2 space-y-1 text-[11px] text-slate-600 dark:text-slate-300">
+              {properties.map((p) => {
+                const snap = snapshotsById[p.id];
+                const bal = snap?.liveBalance ?? (parseFloat(p.currentBalance) || 0);
+                const rate = snap?.effectiveInterestRate ?? (parseFloat(p.interestRate) || 0);
+                return (
+                  <div key={p.id} className="flex items-center justify-between gap-2 tabular-nums">
+                    <span className="truncate">{p.name} ({rate.toFixed(2)}%)</span>
+                    <span className="font-semibold shrink-0">{formatMoney(bal, currency)}</span>
+                  </div>
+                );
+              })}
+              {properties.length === 0 && <span className="text-slate-400">No mortgages added</span>}
+            </div>
+          </div>
+
+          <div className="p-4 rounded-xl border border-amber-100 dark:border-amber-900/50 bg-amber-50/50 dark:bg-amber-950/20">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">Other Loans ({debts.length})</span>
+              <span className="text-[11px] font-semibold text-amber-800 dark:text-amber-300 tabular-nums">
+                {formatMoney(totalOtherLoansPayment, currency)}/mo min
+              </span>
+            </div>
+            <p className="text-lg font-heading font-bold tabular-nums text-slate-900 dark:text-white mt-1.5">
+              {formatMoney(totalOtherLoansBalance, currency)}
+            </p>
+            <div className="mt-2 space-y-1 text-[11px] text-slate-600 dark:text-slate-300">
+              {debts.map((d) => (
+                <div key={d.id} className="flex items-center justify-between gap-2 tabular-nums">
+                  <span className="truncate">{d.name} ({(parseFloat(d.interest_rate) || 0).toFixed(2)}%)</span>
+                  <span className="font-semibold shrink-0">{formatMoney(parseFloat(d.balance) || 0, currency)}</span>
+                </div>
+              ))}
+              {debts.length === 0 && <span className="text-slate-400">No auto, student, or personal loans</span>}
+            </div>
+          </div>
+
+          <div className="p-4 rounded-xl border border-rose-100 dark:border-rose-900/50 bg-rose-50/50 dark:bg-rose-950/20">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">Credit Cards ({creditCards.length})</span>
+              <span className="text-[11px] font-semibold text-rose-700 dark:text-rose-300 tabular-nums">
+                Total All Debt
+              </span>
+            </div>
+            <p className="text-lg font-heading font-bold tabular-nums text-slate-900 dark:text-white mt-1.5">
+              {formatMoney(totalCreditCardBalance, currency)}
+            </p>
+            <div className="mt-2 space-y-1 text-[11px] text-slate-600 dark:text-slate-300">
+              {creditCards.map((cc) => (
+                <div key={cc.id} className="flex items-center justify-between gap-2 tabular-nums">
+                  <span className="truncate">{cc.card_name} ({(parseFloat(cc.apr) || 0).toFixed(1)}% APR)</span>
+                  <span className="font-semibold shrink-0">{formatMoney(parseFloat(cc.balance) || 0, currency)}</span>
+                </div>
+              ))}
+              {creditCards.length === 0 && <span className="text-slate-400">No credit card balances</span>}
+            </div>
+          </div>
+        </div>
+      </Card>
 
       {/* Bank of Canada Live Rates & Variable-Rate Hike Simulator */}
       <Card>
