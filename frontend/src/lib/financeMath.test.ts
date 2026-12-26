@@ -150,4 +150,23 @@ const staticVarSnap = getMortgageSnapshotAsOf(
 );
 assert.equal(staticVarSnap.triggerRateWarning, true, 'Static variable mortgage must trigger warning when interest exceeds payment');
 
-console.log('ALL FINANCE MATH TESTS PASSED (9/9)');
+// 10. Per-income After-Tax vs Pre-Tax with custom editable tax rate
+const mixedIncomeCF = calculateFamilyCashFlow({
+  income: [
+    { id: 'inc-net', source_type: 'salary', source_name: 'Net Salary', amount: '6000', frequency: 'monthly', taxType: 'after_tax', taxRate: '0' },
+    { id: 'inc-gross', source_type: 'freelance', source_name: 'Consulting', amount: '2000', frequency: 'monthly', taxType: 'pre_tax', taxRate: '30' },
+  ],
+  mortgages: [],
+  recurringBills: [{ id: 'b1', name: 'Living', category: 'Food', amount: '2000', frequency: 'monthly', essential: true }],
+  transactions: [],
+  debts: [],
+  creditCards: [],
+  effectiveTaxRate: 25,
+  useNetIncome: true,
+  monthKey: '2026-12',
+});
+assert.equal(mixedIncomeCF.netMonthlyIncome, 7400, 'After-tax ($6000) + Pre-tax ($2000 @ 30% tax = $1400) must equal $7400');
+assert.equal(mixedIncomeCF.estimatedMonthlyTax, 600, 'Only pre-tax source should have $600 tax deducted');
+assert.equal(mixedIncomeCF.monthlySurplusAmount, 5400);
+
+console.log('ALL FINANCE MATH TESTS PASSED (10/10)');

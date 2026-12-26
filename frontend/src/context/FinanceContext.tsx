@@ -39,6 +39,8 @@ export interface IncomeItem {
   amount: string;
   frequency: string;
   earner?: string;
+  taxType?: 'after_tax' | 'pre_tax';
+  taxRate?: string;
 }
 
 export interface CreditCardItem {

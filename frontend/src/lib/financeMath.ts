@@ -89,22 +89,108 @@ export function formatDateSafe(dateStr?: string, locale = 'en-CA', options?: Int
   return parsed.toLocaleDateString(locale, options);
 }
 
+export function getIncomeItemMonthlyAmount(inc: { amount: string; frequency: string }): number {
+  const amount = parseFloat(inc.amount) || 0;
+  switch (inc.frequency) {
+    case 'weekly':
+      return amount * 4.3333;
+    case 'biweekly':
+      return amount * 2.1667;
+    case 'quarterly':
+      return amount / 3;
+    case 'yearly':
+      return amount / 12;
+    default:
+      return amount;
+  }
+}
+
+export function getIncomeItemTaxBreakdown(
+  inc: IncomeItem,
+  defaultTaxRate = 25,
+  useNetIncome = true
+): {
+  enteredMonthly: number;
+  grossMonthly: number;
+  taxMonthly: number;
+  netMonthly: number;
+  effectiveMonthly: number;
+  appliedTaxRate: number;
+  taxType: 'after_tax' | 'pre_tax';
+} {
+  const enteredMonthly = getIncomeItemMonthlyAmount(inc);
+  const taxType: 'after_tax' | 'pre_tax' = inc.taxType === 'after_tax' ? 'after_tax' : 'pre_tax';
+  const hasCustomRate = inc.taxRate !== undefined && inc.taxRate !== '' && !isNaN(parseFloat(inc.taxRate));
+  const rawRate = hasCustomRate
+    ? parseFloat(inc.taxRate as string)
+    : taxType === 'after_tax'
+    ? 0
+    : defaultTaxRate;
+  const appliedTaxRate = Math.max(0, Math.min(60, Number.isFinite(rawRate) ? rawRate : 0));
+
+  if (taxType === 'after_tax') {
+    const netMonthly = enteredMonthly;
+    const grossMonthly =
+      appliedTaxRate > 0 && appliedTaxRate < 100
+        ? netMonthly / (1 - appliedTaxRate / 100)
+        : netMonthly;
+    const taxMonthly = Math.max(0, grossMonthly - netMonthly);
+    return {
+      enteredMonthly,
+      grossMonthly,
+      taxMonthly,
+      netMonthly,
+      effectiveMonthly: useNetIncome ? netMonthly : grossMonthly,
+      appliedTaxRate,
+      taxType,
+    };
+  }
+
+  const grossMonthly = enteredMonthly;
+  const taxMonthly = useNetIncome ? grossMonthly * (appliedTaxRate / 100) : 0;
+  const netMonthly = grossMonthly - taxMonthly;
+  return {
+    enteredMonthly,
+    grossMonthly,
+    taxMonthly,
+    netMonthly,
+    effectiveMonthly: useNetIncome ? netMonthly : grossMonthly,
+    appliedTaxRate,
+    taxType,
+  };
+}
+
 export function getMonthlyIncome(income: IncomeItem[]): number {
-  return income.reduce((sum, inc) => {
-    const amount = parseFloat(inc.amount) || 0;
-    switch (inc.frequency) {
-      case 'weekly':
-        return sum + amount * 4.3333;
-      case 'biweekly':
-        return sum + amount * 2.1667;
-      case 'quarterly':
-        return sum + amount / 3;
-      case 'yearly':
-        return sum + amount / 12;
-      default:
-        return sum + amount;
+  return income.reduce((sum, inc) => sum + getIncomeItemMonthlyAmount(inc), 0);
+}
+
+export function getHouseholdIncomeTotals(
+  income: IncomeItem[],
+  defaultTaxRate = 25,
+  useNetIncome = true
+): {
+  grossMonthlyIncome: number;
+  estimatedMonthlyTax: number;
+  netMonthlyIncome: number;
+  effectiveIncomeUsed: number;
+} {
+  return income.reduce(
+    (acc, inc) => {
+      const b = getIncomeItemTaxBreakdown(inc, defaultTaxRate, useNetIncome);
+      return {
+        grossMonthlyIncome: acc.grossMonthlyIncome + b.grossMonthly,
+        estimatedMonthlyTax: acc.estimatedMonthlyTax + b.taxMonthly,
+        netMonthlyIncome: acc.netMonthlyIncome + b.netMonthly,
+        effectiveIncomeUsed: acc.effectiveIncomeUsed + b.effectiveMonthly,
+      };
+    },
+    {
+      grossMonthlyIncome: 0,
+      estimatedMonthlyTax: 0,
+      netMonthlyIncome: 0,
+      effectiveIncomeUsed: 0,
     }
-  }, 0);
+  );
 }
 
 export function getRecurringBillMonthlyAmount(bill: { amount: string; frequency: string }): number {
@@ -654,13 +740,13 @@ export interface FamilyCashFlowResult {
 
 export function calculateFamilyCashFlow(input: FamilyCashFlowInput): FamilyCashFlowResult {
   const monthKey = input.monthKey || getYearMonthKey();
-  const grossMonthlyIncome = getMonthlyIncome(input.income);
   const clampedTax = Math.max(0, Math.min(60, input.effectiveTaxRate));
-  const estimatedMonthlyTax = input.useNetIncome
-    ? grossMonthlyIncome * (clampedTax / 100)
-    : 0;
-  const netMonthlyIncome = grossMonthlyIncome - estimatedMonthlyTax;
-  const effectiveIncomeUsed = input.useNetIncome ? netMonthlyIncome : grossMonthlyIncome;
+  const {
+    grossMonthlyIncome,
+    estimatedMonthlyTax,
+    netMonthlyIncome,
+    effectiveIncomeUsed,
+  } = getHouseholdIncomeTotals(input.income, clampedTax, input.useNetIncome);
 
   const housingMonthly = input.mortgages.reduce(
     (sum, m) => sum + getPropertyMonthlyExpenses(m, input.rateOptions).totalMonthly,

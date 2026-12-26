@@ -50,9 +50,11 @@ export const SAMPLE_INCOME = [
     id: 'sample-inc-1',
     source_type: 'salary',
     source_name: 'Senior Software Engineer',
-    amount: '8500',
+    amount: '6500',
     frequency: 'monthly',
-    earner: 'Primary Earner'
+    earner: 'Primary Earner',
+    taxType: 'after_tax' as const,
+    taxRate: '0',
   },
   {
     id: 'sample-inc-2',
@@ -60,7 +62,9 @@ export const SAMPLE_INCOME = [
     source_name: 'Consulting Gigs',
     amount: '1200',
     frequency: 'monthly',
-    earner: 'Partner'
+    earner: 'Partner',
+    taxType: 'pre_tax' as const,
+    taxRate: '25',
   },
   {
     id: 'sample-inc-3',
@@ -68,7 +72,9 @@ export const SAMPLE_INCOME = [
     source_name: 'Basement Suite',
     amount: '1500',
     frequency: 'monthly',
-    earner: 'Household'
+    earner: 'Household',
+    taxType: 'pre_tax' as const,
+    taxRate: '25',
   }
 ];
 
