@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
-import { collection, query, where, onSnapshot, addDoc, deleteDoc, doc, setDoc } from 'firebase/firestore';
+import { collection, query, where, onSnapshot, addDoc, deleteDoc, doc, setDoc, updateDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useAuth } from './AuthContext';
 import {
@@ -147,20 +147,27 @@ interface FinanceContextType {
   loading: boolean;
   // CRUD helpers
   addInvestment: (item: Omit<InvestmentItem, 'id'>) => Promise<void>;
+  updateInvestment: (id: string, item: Omit<InvestmentItem, 'id'>) => Promise<void>;
   removeInvestment: (id: string) => Promise<void>;
   addIncome: (item: Omit<IncomeItem, 'id'>) => Promise<void>;
+  updateIncome: (id: string, item: Omit<IncomeItem, 'id'>) => Promise<void>;
   removeIncome: (id: string) => Promise<void>;
   addCreditCard: (item: Omit<CreditCardItem, 'id'>) => Promise<void>;
+  updateCreditCard: (id: string, item: Omit<CreditCardItem, 'id'>) => Promise<void>;
   removeCreditCard: (id: string) => Promise<void>;
   addDebt: (item: Omit<DebtItem, 'id'>) => Promise<void>;
+  updateDebt: (id: string, item: Omit<DebtItem, 'id'>) => Promise<void>;
   removeDebt: (id: string) => Promise<void>;
   addMortgage: (item: Omit<MortgageItem, 'id'>) => Promise<MortgageItem>;
+  updateMortgage: (id: string, item: Omit<MortgageItem, 'id'>) => Promise<void>;
   removeMortgage: (id: string) => Promise<void>;
   addTransaction: (item: Omit<TransactionItem, 'id'>) => Promise<void>;
+  updateTransaction: (id: string, item: Omit<TransactionItem, 'id'>) => Promise<void>;
   addTransactionsBulk: (items: Omit<TransactionItem, 'id'>[]) => Promise<void>;
   removeTransaction: (id: string) => Promise<void>;
   updateBudgetLimit: (category: string, limit: string) => Promise<void>;
   addGoal: (goal: Omit<FinancialGoalItem, 'id'>) => Promise<void>;
+  updateGoal: (id: string, goal: Omit<FinancialGoalItem, 'id'>) => Promise<void>;
   removeGoal: (id: string) => Promise<void>;
   updatePreferences: (prefs: Partial<UserPreferences>) => void;
   resetGuestData: () => void;
@@ -272,6 +279,18 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     await addDoc(collection(db!, 'investments'), { ...item, userId: user!.uid, createdAt: new Date().toISOString() });
   }, [isGuest, user]);
 
+  const updateInvestment = useCallback(async (id: string, item: Omit<InvestmentItem, 'id'>) => {
+    if (isGuest) {
+      setInvestments((prev) => {
+        const next = prev.map((i) => (i.id === id ? { ...item, id } : i));
+        localStorage.setItem(STORAGE_KEYS.investments, JSON.stringify(next));
+        return next;
+      });
+      return;
+    }
+    await updateDoc(doc(db!, 'investments', id), { ...item });
+  }, [isGuest]);
+
   const removeInvestment = useCallback(async (id: string) => {
     if (isGuest) {
       setInvestments((prev) => {
@@ -295,6 +314,18 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
     await addDoc(collection(db!, 'income_sources'), { ...item, userId: user!.uid, createdAt: new Date().toISOString() });
   }, [isGuest, user]);
+
+  const updateIncome = useCallback(async (id: string, item: Omit<IncomeItem, 'id'>) => {
+    if (isGuest) {
+      setIncome((prev) => {
+        const next = prev.map((i) => (i.id === id ? { ...item, id } : i));
+        localStorage.setItem(STORAGE_KEYS.income, JSON.stringify(next));
+        return next;
+      });
+      return;
+    }
+    await updateDoc(doc(db!, 'income_sources', id), { ...item });
+  }, [isGuest]);
 
   const removeIncome = useCallback(async (id: string) => {
     if (isGuest) {
@@ -320,6 +351,18 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     await addDoc(collection(db!, 'credit_cards'), { ...item, userId: user!.uid, createdAt: new Date().toISOString() });
   }, [isGuest, user]);
 
+  const updateCreditCard = useCallback(async (id: string, item: Omit<CreditCardItem, 'id'>) => {
+    if (isGuest) {
+      setCreditCards((prev) => {
+        const next = prev.map((i) => (i.id === id ? { ...item, id } : i));
+        localStorage.setItem(STORAGE_KEYS.creditCards, JSON.stringify(next));
+        return next;
+      });
+      return;
+    }
+    await updateDoc(doc(db!, 'credit_cards', id), { ...item });
+  }, [isGuest]);
+
   const removeCreditCard = useCallback(async (id: string) => {
     if (isGuest) {
       setCreditCards((prev) => {
@@ -343,6 +386,18 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
     await addDoc(collection(db!, 'debts'), { ...item, userId: user!.uid, createdAt: new Date().toISOString() });
   }, [isGuest, user]);
+
+  const updateDebt = useCallback(async (id: string, item: Omit<DebtItem, 'id'>) => {
+    if (isGuest) {
+      setDebts((prev) => {
+        const next = prev.map((i) => (i.id === id ? { ...item, id } : i));
+        localStorage.setItem(STORAGE_KEYS.debts, JSON.stringify(next));
+        return next;
+      });
+      return;
+    }
+    await updateDoc(doc(db!, 'debts', id), { ...item });
+  }, [isGuest]);
 
   const removeDebt = useCallback(async (id: string) => {
     if (isGuest) {
@@ -370,6 +425,18 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return { ...item, id: ref.id };
   }, [isGuest, user]);
 
+  const updateMortgage = useCallback(async (id: string, item: Omit<MortgageItem, 'id'>) => {
+    if (isGuest) {
+      setMortgages((prev) => {
+        const next = prev.map((i) => (i.id === id ? { ...item, id } : i));
+        localStorage.setItem(STORAGE_KEYS.mortgages, JSON.stringify(next));
+        return next;
+      });
+      return;
+    }
+    await updateDoc(doc(db!, 'mortgages', id), { ...item });
+  }, [isGuest]);
+
   const removeMortgage = useCallback(async (id: string) => {
     if (isGuest) {
       setMortgages((prev) => {
@@ -393,6 +460,18 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
     await addDoc(collection(db!, 'transactions'), { ...item, userId: user!.uid, createdAt: new Date().toISOString() });
   }, [isGuest, user]);
+
+  const updateTransaction = useCallback(async (id: string, item: Omit<TransactionItem, 'id'>) => {
+    if (isGuest) {
+      setTransactions((prev) => {
+        const next = prev.map((i) => (i.id === id ? { ...item, id } : i));
+        localStorage.setItem(STORAGE_KEYS.transactions, JSON.stringify(next));
+        return next;
+      });
+      return;
+    }
+    await updateDoc(doc(db!, 'transactions', id), { ...item });
+  }, [isGuest]);
 
   const addTransactionsBulk = useCallback(async (items: Omit<TransactionItem, 'id'>[]) => {
     if (isGuest) {
@@ -440,6 +519,16 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const addGoal = useCallback(async (goal: Omit<FinancialGoalItem, 'id'>) => {
     const next = [...goals, { ...goal, id: genId() }];
+    setGoals(next);
+    if (isGuest) {
+      localStorage.setItem(STORAGE_KEYS.goals, JSON.stringify(next));
+    } else {
+      await setDoc(doc(db!, 'goals', user!.uid), { items: next }, { merge: true });
+    }
+  }, [goals, isGuest, user]);
+
+  const updateGoal = useCallback(async (id: string, goal: Omit<FinancialGoalItem, 'id'>) => {
+    const next = goals.map((g) => (g.id === id ? { ...goal, id } : g));
     setGoals(next);
     if (isGuest) {
       localStorage.setItem(STORAGE_KEYS.goals, JSON.stringify(next));
@@ -501,20 +590,27 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         preferences,
         loading,
         addInvestment,
+        updateInvestment,
         removeInvestment,
         addIncome,
+        updateIncome,
         removeIncome,
         addCreditCard,
+        updateCreditCard,
         removeCreditCard,
         addDebt,
+        updateDebt,
         removeDebt,
         addMortgage,
+        updateMortgage,
         removeMortgage,
         addTransaction,
+        updateTransaction,
         addTransactionsBulk,
         removeTransaction,
         updateBudgetLimit,
         addGoal,
+        updateGoal,
         removeGoal,
         updatePreferences,
         resetGuestData,

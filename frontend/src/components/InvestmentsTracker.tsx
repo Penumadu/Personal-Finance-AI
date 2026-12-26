@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { PieChart, Pie, Cell, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, AreaChart, Area } from 'recharts';
-import { TrendingUp, DollarSign, Plus, Trash2, Building2, Briefcase, Wallet, PiggyBank, Target, PieChart as PieChartIcon, ArrowUpRight, ArrowDownRight, Shield, Calendar } from 'lucide-react';
+import { TrendingUp, DollarSign, Plus, Trash2, Building2, Briefcase, Wallet, PiggyBank, Target, PieChart as PieChartIcon, ArrowUpRight, ArrowDownRight, Shield, Calendar, Pencil } from 'lucide-react';
 import Card from './ui/Card';
 import { PageHeader, SegmentedTabs } from './ui/PageHeader';
 import { Modal } from './ui/Modal';
@@ -10,9 +10,10 @@ import { useFinance, InvestmentItem } from '../context/FinanceContext';
 type Investment = InvestmentItem;
 
 const InvestmentsTracker: React.FC = () => {
-  const { investments, addInvestment, removeInvestment } = useFinance();
+  const { investments, addInvestment, updateInvestment, removeInvestment } = useFinance();
 
   const [showAddModal, setShowAddModal] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [newInvestment, setNewInvestment] = useState<Partial<Investment>>({
     name: '',
     type: 'tfsa',
@@ -117,10 +118,25 @@ const InvestmentsTracker: React.FC = () => {
     ].filter(r => r.value > 0);
   };
 
+  const openAddModal = () => {
+    setEditingId(null);
+    setNewInvestment({
+      name: '', type: 'tfsa', value: '', return_rate: '', ytd_return: '',
+      provider: '', risk_level: 'medium', last_updated: new Date().toISOString().split('T')[0]
+    });
+    setShowAddModal(true);
+  };
+
+  const openEditModal = (inv: Investment) => {
+    setEditingId(inv.id);
+    setNewInvestment({ ...inv });
+    setShowAddModal(true);
+  };
+
   const handleAddInvestment = async () => {
     if (!newInvestment.name || !newInvestment.value) return;
     try {
-      await addInvestment({
+      const payload = {
         name: newInvestment.name,
         type: (newInvestment.type || 'tfsa') as Investment['type'],
         value: newInvestment.value || '0',
@@ -129,15 +145,21 @@ const InvestmentsTracker: React.FC = () => {
         provider: newInvestment.provider || 'Self-Directed',
         risk_level: (newInvestment.risk_level || 'medium') as Investment['risk_level'],
         last_updated: new Date().toISOString().split('T')[0],
-      });
+      };
+      if (editingId) {
+        await updateInvestment(editingId, payload);
+      } else {
+        await addInvestment(payload);
+      }
+      setEditingId(null);
       setShowAddModal(false);
       setNewInvestment({
         name: '', type: 'tfsa', value: '', return_rate: '', ytd_return: '',
         provider: '', risk_level: 'medium', last_updated: new Date().toISOString().split('T')[0]
       });
     } catch (error) {
-      console.error("Error adding investment: ", error);
-      alert("Failed to add investment.");
+      console.error("Error saving investment: ", error);
+      alert("Failed to save investment.");
     }
   };
 
@@ -159,7 +181,7 @@ const InvestmentsTracker: React.FC = () => {
         accent="emerald"
         actions={
           <button
-            onClick={() => setShowAddModal(true)}
+            onClick={openAddModal}
             className="w-full sm:w-auto px-4 py-2.5 bg-emerald-600 text-white text-sm rounded-xl font-semibold hover:bg-emerald-700 transition-colors shadow-sm flex items-center justify-center gap-2"
           >
             <Plus className="w-4 h-4" />
@@ -221,9 +243,14 @@ const InvestmentsTracker: React.FC = () => {
                         {inv.ytd_return}% YTD
                       </p>
                     </div>
-                    <button onClick={() => deleteInvestment(inv.id)} className="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-red-500 ml-2">
-                      <Trash2 className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center gap-1 ml-2 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                      <button onClick={() => openEditModal(inv)} className="p-1.5 text-slate-400 hover:text-blue-600 rounded-lg" title="Edit investment">
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button onClick={() => deleteInvestment(inv.id)} className="p-1.5 text-slate-400 hover:text-red-500 rounded-lg" title="Delete investment">
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 );
               })}
@@ -468,17 +495,17 @@ const InvestmentsTracker: React.FC = () => {
         </div>
       </Card>
 
-      {/* Add Investment Modal */}
+      {/* Add/Edit Investment Modal */}
       <Modal
         isOpen={showAddModal}
-        onClose={() => setShowAddModal(false)}
-        title="Add New Investment"
+        onClose={() => { setShowAddModal(false); setEditingId(null); }}
+        title={editingId ? 'Edit Investment' : 'Add New Investment'}
         subtitle="Track TFSA, RRSP, stocks, or savings accounts"
         maxWidth="lg"
         footer={
           <>
-            <button onClick={() => setShowAddModal(false)} className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl">Cancel</button>
-            <button onClick={handleAddInvestment} className="px-5 py-2 bg-emerald-600 text-white text-sm font-semibold rounded-xl hover:bg-emerald-700">Add Investment</button>
+            <button onClick={() => { setShowAddModal(false); setEditingId(null); }} className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl">Cancel</button>
+            <button onClick={handleAddInvestment} className="px-5 py-2 bg-emerald-600 text-white text-sm font-semibold rounded-xl hover:bg-emerald-700">{editingId ? 'Save Changes' : 'Add Investment'}</button>
           </>
         }
       >

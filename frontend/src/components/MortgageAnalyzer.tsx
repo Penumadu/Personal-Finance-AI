@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar, AreaChart, Area, Legend } from 'recharts';
-import { DollarSign, Home, Building2, TrendingDown, Globe, Info, Leaf, BarChart3, X } from 'lucide-react';
+import { DollarSign, Home, Building2, TrendingDown, Globe, Info, Leaf, BarChart3, X, Pencil } from 'lucide-react';
 import Card from './ui/Card';
 import { PageHeader, SegmentedTabs } from './ui/PageHeader';
 import { Modal } from './ui/Modal';
@@ -11,10 +11,11 @@ import { getEffectiveMonthlyRate, calculateMortgagePayment } from '../lib/financ
 type Property = MortgageItem;
 
 const MortgageAnalyzer: React.FC = () => {
-  const { mortgages: properties, addMortgage, removeMortgage } = useFinance();
+  const { mortgages: properties, addMortgage, updateMortgage, removeMortgage } = useFinance();
   const [selectedProperty, setSelectedProperty] = useState<Property | null>(properties[0] || null);
   const [extraMonthly, setExtraMonthly] = useState<number>(250);
   const [annualLumpSum, setAnnualLumpSum] = useState<number>(2000);
+  const [editingPropertyId, setEditingPropertyId] = useState<string | null>(null);
 
   useEffect(() => {
     if (properties.length > 0 && (!selectedProperty || !properties.some((p) => p.id === selectedProperty.id))) {
@@ -252,6 +253,24 @@ const MortgageAnalyzer: React.FC = () => {
     return recommendations;
   };
 
+  const openAddProperty = () => {
+    setEditingPropertyId(null);
+    setNewProperty({
+      name: '', address: '', propertyValue: '', currentBalance: '',
+      interestRate: '', monthlyPayment: '', originalAmount: '',
+      startDate: '', termMonths: '300', loanType: 'fixed',
+      renewalDate: '', paymentFrequency: 'monthly'
+    });
+    setShowAddProperty(true);
+  };
+
+  const openEditProperty = (property: Property, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setEditingPropertyId(property.id);
+    setNewProperty({ ...property });
+    setShowAddProperty(true);
+  };
+
   const handleAddProperty = async () => {
     if (!newProperty.name || !newProperty.currentBalance) return;
     const today = new Date().toISOString().split('T')[0];
@@ -272,8 +291,16 @@ const MortgageAnalyzer: React.FC = () => {
     };
 
     try {
-      const created = await addMortgage(payload);
-      setSelectedProperty(created);
+      if (editingPropertyId) {
+        await updateMortgage(editingPropertyId, payload);
+        if (selectedProperty?.id === editingPropertyId) {
+          setSelectedProperty({ ...payload, id: editingPropertyId });
+        }
+      } else {
+        const created = await addMortgage(payload);
+        setSelectedProperty(created);
+      }
+      setEditingPropertyId(null);
       setShowAddProperty(false);
       setNewProperty({
         name: '', address: '', propertyValue: '', currentBalance: '',
@@ -282,8 +309,8 @@ const MortgageAnalyzer: React.FC = () => {
         renewalDate: '', paymentFrequency: 'monthly'
       });
     } catch (error) {
-      console.error("Error adding property: ", error);
-      alert("Failed to add property.");
+      console.error("Error saving property: ", error);
+      alert("Failed to save property.");
     }
   };
 
@@ -315,7 +342,7 @@ const MortgageAnalyzer: React.FC = () => {
         accent="blue"
         actions={
           <button
-            onClick={() => setShowAddProperty(true)}
+            onClick={openAddProperty}
             className="w-full sm:w-auto px-4 py-2.5 bg-blue-600 text-white text-sm rounded-xl font-semibold hover:bg-blue-700 transition-colors shadow-sm flex items-center justify-center gap-2"
           >
             <Home className="w-4 h-4" />
@@ -366,12 +393,22 @@ const MortgageAnalyzer: React.FC = () => {
                       : 'border-gray-200 hover:border-gray-300'
                   }`}
                 >
-                  <button 
-                    onClick={(e) => removeProperty(property.id, e)}
-                    className="absolute top-2 right-2 p-1 text-gray-400 hover:text-red-600 opacity-0 group-hover:opacity-100 transition-opacity"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+                  <div className="absolute top-2.5 right-2.5 flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                    <button
+                      onClick={(e) => openEditProperty(property, e)}
+                      className="p-1 text-slate-400 hover:text-blue-600 rounded-lg"
+                      title="Edit property"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button 
+                      onClick={(e) => removeProperty(property.id, e)}
+                      className="p-1 text-slate-400 hover:text-red-600 rounded-lg"
+                      title="Delete property"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
                   <div className="flex items-start justify-between">
                     <div>
                       <h4 className="font-semibold text-gray-900">{property.name}</h4>
@@ -685,17 +722,17 @@ const MortgageAnalyzer: React.FC = () => {
         </div>
       </div>
 
-      {/* Add Property Modal */}
+      {/* Add/Edit Property Modal */}
       <Modal
         isOpen={showAddProperty}
-        onClose={() => setShowAddProperty(false)}
-        title="Add New Property"
-        subtitle="Add a mortgage or HELOC to your real estate portfolio"
+        onClose={() => { setShowAddProperty(false); setEditingPropertyId(null); }}
+        title={editingPropertyId ? 'Edit Property' : 'Add New Property'}
+        subtitle="Add or update a mortgage or HELOC in your real estate portfolio"
         maxWidth="2xl"
         footer={
           <>
-            <button onClick={() => setShowAddProperty(false)} className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl">Cancel</button>
-            <button onClick={handleAddProperty} className="px-5 py-2 bg-blue-600 text-white text-sm font-semibold rounded-xl hover:bg-blue-700">Add Property</button>
+            <button onClick={() => { setShowAddProperty(false); setEditingPropertyId(null); }} className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl">Cancel</button>
+            <button onClick={handleAddProperty} className="px-5 py-2 bg-blue-600 text-white text-sm font-semibold rounded-xl hover:bg-blue-700">{editingPropertyId ? 'Save Changes' : 'Add Property'}</button>
           </>
         }
       >

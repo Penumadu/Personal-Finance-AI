@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
-import { PieChart as PieChartIcon, Tag, AlertTriangle, Plus, X, FileUp, Loader2, Check, Search, Download } from 'lucide-react';
+import { PieChart as PieChartIcon, Tag, AlertTriangle, Plus, X, FileUp, Loader2, Check, Search, Download, Pencil } from 'lucide-react';
 import Card from './ui/Card';
 import { PageHeader, SegmentedTabs } from './ui/PageHeader';
 import { Modal } from './ui/Modal';
@@ -71,6 +71,7 @@ const BudgetAnalyzer: React.FC = () => {
     mortgages,
     income,
     addTransaction,
+    updateTransaction,
     addTransactionsBulk,
     removeTransaction: removeTransactionFromStore,
     updateBudgetLimit,
@@ -80,6 +81,7 @@ const BudgetAnalyzer: React.FC = () => {
   const [filterCategory, setFilterCategory] = useState<string>('ALL');
 
   const [showAddTx, setShowAddTx] = useState(false);
+  const [editingTxId, setEditingTxId] = useState<string | null>(null);
   const [newTx, setNewTx] = useState<Partial<Transaction>>({
     date: new Date().toISOString().split('T')[0],
     description: '',
@@ -96,20 +98,38 @@ const BudgetAnalyzer: React.FC = () => {
   const [importedTransactions, setImportedTransactions] = useState<Transaction[]>([]);
   const [importStep, setImportStep] = useState<'upload' | 'review'>('upload');
 
+  const openAddTx = () => {
+    setEditingTxId(null);
+    setNewTx({ date: new Date().toISOString().split('T')[0], description: '', amount: '', category: 'Food' });
+    setShowAddTx(true);
+  };
+
+  const openEditTx = (tx: Transaction) => {
+    setEditingTxId(tx.id);
+    setNewTx({ ...tx });
+    setShowAddTx(true);
+  };
+
   const handleAddTransaction = async () => {
     if (!newTx.description || !newTx.amount) return;
     try {
-      await addTransaction({
+      const payload = {
         date: newTx.date || new Date().toISOString().split('T')[0],
         description: newTx.description,
         amount: newTx.amount,
         category: newTx.category || 'Food',
-      });
+      };
+      if (editingTxId) {
+        await updateTransaction(editingTxId, payload);
+      } else {
+        await addTransaction(payload);
+      }
+      setEditingTxId(null);
       setShowAddTx(false);
       setNewTx({ date: new Date().toISOString().split('T')[0], description: '', amount: '', category: 'Food' });
     } catch (error) {
-      console.error("Error adding transaction: ", error);
-      alert("Failed to add transaction.");
+      console.error("Error saving transaction: ", error);
+      alert("Failed to save transaction.");
     }
   };
 
@@ -230,7 +250,7 @@ const BudgetAnalyzer: React.FC = () => {
               Import CSV
             </button>
             <button
-              onClick={() => setShowAddTx(true)}
+              onClick={openAddTx}
               className="w-full sm:w-auto px-4 py-2.5 bg-emerald-600 text-white text-sm rounded-xl font-semibold hover:bg-emerald-700 transition-colors shadow-sm flex items-center justify-center gap-2"
             >
               <Plus className="w-4 h-4" />
@@ -444,9 +464,14 @@ const BudgetAnalyzer: React.FC = () => {
                     </td>
                     <td className="py-3 px-4 text-sm font-bold text-gray-900 text-right">${parseFloat(tx.amount).toFixed(2)}</td>
                     <td className="py-3 px-4 text-center">
-                      <button onClick={() => removeTransaction(tx.id)} className="text-gray-400 hover:text-red-600 p-1">
-                        <X className="w-4 h-4" />
-                      </button>
+                      <div className="inline-flex items-center gap-1">
+                        <button onClick={() => openEditTx(tx)} className="text-slate-400 hover:text-blue-600 p-1 rounded" title="Edit transaction">
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button onClick={() => removeTransaction(tx.id)} className="text-slate-400 hover:text-red-600 p-1 rounded" title="Delete transaction">
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -514,13 +539,13 @@ const BudgetAnalyzer: React.FC = () => {
 
       <Modal
         isOpen={showAddTx}
-        onClose={() => setShowAddTx(false)}
-        title="Add Expense"
-        subtitle="Log a transaction to update your budget tracking"
+        onClose={() => { setShowAddTx(false); setEditingTxId(null); }}
+        title={editingTxId ? 'Edit Expense' : 'Add Expense'}
+        subtitle="Log or update a transaction in your budget tracking"
         footer={
           <>
-            <button onClick={() => setShowAddTx(false)} className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl">Cancel</button>
-            <button onClick={handleAddTransaction} className="px-5 py-2 bg-emerald-600 text-white text-sm font-semibold rounded-xl hover:bg-emerald-700">Save Expense</button>
+            <button onClick={() => { setShowAddTx(false); setEditingTxId(null); }} className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl">Cancel</button>
+            <button onClick={handleAddTransaction} className="px-5 py-2 bg-emerald-600 text-white text-sm font-semibold rounded-xl hover:bg-emerald-700">{editingTxId ? 'Save Changes' : 'Save Expense'}</button>
           </>
         }
       >

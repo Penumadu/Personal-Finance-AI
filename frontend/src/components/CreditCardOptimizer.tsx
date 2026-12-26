@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
-import { CreditCard, ArrowUpRight, Zap, Target, Plus, X } from 'lucide-react';
+import { CreditCard, ArrowUpRight, Zap, Target, Plus, X, Pencil } from 'lucide-react';
 import Card from './ui/Card';
 import { PageHeader, SegmentedTabs } from './ui/PageHeader';
 import { Modal } from './ui/Modal';
@@ -17,7 +17,7 @@ interface CardData {
 const COLORS = ['#EF4444', '#F59E0B', '#10B981', '#3B82F6', '#8B5CF6', '#EC4899'];
 
 const CreditCardOptimizer: React.FC = () => {
-  const { creditCards: cards, addCreditCard, removeCreditCard } = useFinance();
+  const { creditCards: cards, addCreditCard, updateCreditCard, removeCreditCard } = useFinance();
   
   const [activeTab, setActiveTab] = useState<'cards' | 'optimize' | 'transfer' | 'rewards'>('cards');
   const [optimizationResult, setOptimizationResult] = useState<any>(null);
@@ -25,6 +25,7 @@ const CreditCardOptimizer: React.FC = () => {
   const [rewardsForm, setRewardsForm] = useState({ monthly_spending: '2500', rewards_rate: '2.0', annual_fee: '120' });
   
   const [showAddCard, setShowAddCard] = useState(false);
+  const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [newCard, setNewCard] = useState<CardData>({ card_name: '', balance: '', apr: '', credit_limit: '' });
   const [optimizeForm, setOptimizeForm] = useState({ total_debt: '9500', monthly_payment: '500', credit_score: '720' });
   const [transferForm, setTransferForm] = useState({ current_balance: '5000', current_apr: '24.99', promo_apr: '0', promo_months: '18', transfer_fee: '3' });
@@ -41,20 +42,43 @@ const CreditCardOptimizer: React.FC = () => {
     }
   }, [totalDebt]);
 
+  const openAddCard = () => {
+    setEditingCardId(null);
+    setNewCard({ card_name: '', balance: '', apr: '', credit_limit: '' });
+    setShowAddCard(true);
+  };
+
+  const openEditCard = (card: any) => {
+    setEditingCardId(card.id);
+    setNewCard({
+      card_name: card.card_name,
+      balance: card.balance,
+      apr: card.apr,
+      credit_limit: card.credit_limit,
+    });
+    setShowAddCard(true);
+  };
+
   const handleAddCard = async () => {
     if (!newCard.card_name) return;
     try {
-      await addCreditCard({
+      const payload = {
         card_name: newCard.card_name,
         balance: newCard.balance || '0',
         apr: newCard.apr || '19.99',
         credit_limit: newCard.credit_limit || '5000',
-      });
+      };
+      if (editingCardId) {
+        await updateCreditCard(editingCardId, payload);
+      } else {
+        await addCreditCard(payload);
+      }
+      setEditingCardId(null);
       setShowAddCard(false);
       setNewCard({ card_name: '', balance: '', apr: '', credit_limit: '' });
     } catch (error) {
-      console.error("Error adding card: ", error);
-      alert("Failed to add card.");
+      console.error("Error saving card: ", error);
+      alert("Failed to save card.");
     }
   };
 
@@ -139,8 +163,11 @@ const CreditCardOptimizer: React.FC = () => {
                 const bal = parseFloat(card.balance) || 0;
                 const utilization = limit > 0 ? (bal / limit) * 100 : 0;
                 return (
-                  <div key={card.id} className="p-4 bg-gradient-to-r from-gray-50 to-gray-100 rounded-lg border border-gray-200 relative group">
-                    <button onClick={() => removeCard(card.id)} className="absolute top-2 right-2 p-1 text-gray-400 hover:text-red-600 opacity-0 group-hover:opacity-100 transition-opacity"><X className="w-4 h-4" /></button>
+                  <div key={card.id} className="p-4 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700/80 relative group">
+                    <div className="absolute top-2.5 right-2.5 flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                      <button onClick={() => openEditCard(card)} className="p-1 text-slate-400 hover:text-blue-600 rounded-lg" title="Edit card"><Pencil className="w-3.5 h-3.5" /></button>
+                      <button onClick={() => removeCard(card.id)} className="p-1 text-slate-400 hover:text-red-600 rounded-lg" title="Delete card"><X className="w-4 h-4" /></button>
+                    </div>
                     <div className="flex items-center justify-between mb-3">
                       <div className="flex items-center gap-3">
                         <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-purple-600 rounded-lg flex items-center justify-center"><CreditCard className="w-5 h-5 text-white" /></div>
@@ -157,7 +184,7 @@ const CreditCardOptimizer: React.FC = () => {
                 );
               })}
               <div className="p-4 border border-dashed border-gray-300 rounded-lg flex items-center justify-center min-h-[140px]">
-                <button onClick={() => setShowAddCard(true)} className="flex flex-col items-center gap-2 text-gray-400 hover:text-blue-600 transition-colors">
+                <button onClick={openAddCard} className="flex flex-col items-center gap-2 text-gray-400 hover:text-blue-600 transition-colors">
                   <Plus className="w-8 h-8" />
                   <span className="text-sm font-medium">Add New Card</span>
                 </button>
@@ -167,13 +194,13 @@ const CreditCardOptimizer: React.FC = () => {
 
           <Modal
             isOpen={showAddCard}
-            onClose={() => setShowAddCard(false)}
-            title="Add Credit Card"
+            onClose={() => { setShowAddCard(false); setEditingCardId(null); }}
+            title={editingCardId ? 'Edit Credit Card' : 'Add Credit Card'}
             subtitle="Track balance, APR, and utilization"
             footer={
               <>
-                <button onClick={() => setShowAddCard(false)} className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl">Cancel</button>
-                <button onClick={handleAddCard} className="px-5 py-2 bg-blue-600 text-white text-sm font-semibold rounded-xl hover:bg-blue-700">Save Card</button>
+                <button onClick={() => { setShowAddCard(false); setEditingCardId(null); }} className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl">Cancel</button>
+                <button onClick={handleAddCard} className="px-5 py-2 bg-blue-600 text-white text-sm font-semibold rounded-xl hover:bg-blue-700">{editingCardId ? 'Save Changes' : 'Save Card'}</button>
               </>
             }
           >

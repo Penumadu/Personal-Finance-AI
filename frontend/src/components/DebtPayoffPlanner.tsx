@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { Target, DollarSign, TrendingUp, Calendar, Plus, Trophy, X } from 'lucide-react';
+import { Target, DollarSign, TrendingUp, Calendar, Plus, Trophy, X, Pencil } from 'lucide-react';
 import Card from './ui/Card';
 import { PageHeader } from './ui/PageHeader';
 import { Modal } from './ui/Modal';
@@ -85,12 +85,13 @@ const simulatePayoff = (debts: Debt[], monthlyBudget: number, strategy: 'avalanc
 };
 
 const DebtPayoffPlanner: React.FC = () => {
-  const { debts, addDebt: addDebtToStore, removeDebt: removeDebtFromStore } = useFinance();
+  const { debts, addDebt: addDebtToStore, updateDebt: updateDebtInStore, removeDebt: removeDebtFromStore } = useFinance();
 
   const [monthlyBudget, setMonthlyBudget] = useState('800');
   const [strategy, setStrategy] = useState<'avalanche' | 'snowball'>('avalanche');
   const [result, setResult] = useState<any>(null);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [editingDebtId, setEditingDebtId] = useState<string | null>(null);
 
   const [newDebt, setNewDebt] = useState<Debt>({
     id: '', name: '', balance: '', interest_rate: '', minimum_payment: ''
@@ -110,20 +111,38 @@ const DebtPayoffPlanner: React.FC = () => {
     });
   };
 
+  const openAddDebt = () => {
+    setEditingDebtId(null);
+    setNewDebt({ id: '', name: '', balance: '', interest_rate: '', minimum_payment: '' });
+    setShowAddModal(true);
+  };
+
+  const openEditDebt = (debt: Debt) => {
+    setEditingDebtId(debt.id);
+    setNewDebt({ ...debt });
+    setShowAddModal(true);
+  };
+
   const addDebt = async () => {
     if (newDebt.name && newDebt.balance) {
       try {
-        await addDebtToStore({
+        const payload = {
           name: newDebt.name,
           balance: newDebt.balance,
           interest_rate: newDebt.interest_rate || '0',
           minimum_payment: newDebt.minimum_payment || '50',
-        });
+        };
+        if (editingDebtId) {
+          await updateDebtInStore(editingDebtId, payload);
+        } else {
+          await addDebtToStore(payload);
+        }
+        setEditingDebtId(null);
         setNewDebt({ id: '', name: '', balance: '', interest_rate: '', minimum_payment: '' });
         setShowAddModal(false);
       } catch (error) {
-        console.error("Error adding debt: ", error);
-        alert("Failed to add debt.");
+        console.error("Error saving debt: ", error);
+        alert("Failed to save debt.");
       }
     }
   };
@@ -146,7 +165,7 @@ const DebtPayoffPlanner: React.FC = () => {
         accent="indigo"
         actions={
           <button
-            onClick={() => setShowAddModal(true)}
+            onClick={openAddDebt}
             className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 text-white text-sm font-semibold rounded-xl hover:bg-blue-700 transition-colors shadow-sm"
           >
             <Plus className="w-4 h-4" />
@@ -159,11 +178,14 @@ const DebtPayoffPlanner: React.FC = () => {
         <Card title="Your Debts">
           <div className="space-y-3">
             {debts.map((debt, index) => (
-              <div key={debt.id} className="p-4 bg-gray-50 rounded-lg border border-gray-200 relative group">
-                <button onClick={() => removeDebt(debt.id)} className="absolute top-2 right-2 p-1 text-gray-400 hover:text-red-600 opacity-0 group-hover:opacity-100 transition-opacity"><X className="w-4 h-4" /></button>
+              <div key={debt.id} className="p-4 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700/80 relative group">
                 <div className="flex items-center justify-between mb-2">
-                  <h4 className="font-semibold">{debt.name}</h4>
-                  <span className="text-xs bg-red-100 text-red-700 px-2 py-1 rounded-full">#{index + 1}</span>
+                  <h4 className="font-semibold text-slate-900 dark:text-white">{debt.name}</h4>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs bg-red-100 text-red-700 px-2 py-0.5 rounded-full">#{index + 1}</span>
+                    <button onClick={() => openEditDebt(debt)} className="p-1 text-slate-400 hover:text-blue-600 rounded-lg" title="Edit debt"><Pencil className="w-3.5 h-3.5" /></button>
+                    <button onClick={() => removeDebt(debt.id)} className="p-1 text-slate-400 hover:text-red-600 rounded-lg" title="Delete debt"><X className="w-4 h-4" /></button>
+                  </div>
                 </div>
                 <div className="grid grid-cols-3 gap-2 text-sm">
                   <div><p className="text-gray-500">Balance</p><p className="font-semibold">${parseFloat(debt.balance).toLocaleString()}</p></div>
@@ -280,13 +302,13 @@ const DebtPayoffPlanner: React.FC = () => {
 
       <Modal
         isOpen={showAddModal}
-        onClose={() => setShowAddModal(false)}
-        title="Add New Debt"
+        onClose={() => { setShowAddModal(false); setEditingDebtId(null); }}
+        title={editingDebtId ? 'Edit Debt' : 'Add New Debt'}
         subtitle="Include loans or credit lines in your payoff simulation"
         footer={
           <>
-            <button onClick={() => setShowAddModal(false)} className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl">Cancel</button>
-            <button onClick={addDebt} className="px-5 py-2 bg-blue-600 text-white text-sm font-semibold rounded-xl hover:bg-blue-700">Add Debt</button>
+            <button onClick={() => { setShowAddModal(false); setEditingDebtId(null); }} className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl">Cancel</button>
+            <button onClick={addDebt} className="px-5 py-2 bg-blue-600 text-white text-sm font-semibold rounded-xl hover:bg-blue-700">{editingDebtId ? 'Save Changes' : 'Add Debt'}</button>
           </>
         }
       >

@@ -3,7 +3,7 @@ import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, BarChart, Bar, Legend
 } from 'recharts';
-import { TrendingUp, CreditCard, Target, AlertTriangle, ArrowUpRight, PiggyBank, PieChart as PieChartIcon, ShieldCheck, Plus, X, LayoutDashboard } from 'lucide-react';
+import { TrendingUp, CreditCard, Target, AlertTriangle, ArrowUpRight, PiggyBank, PieChart as PieChartIcon, ShieldCheck, Plus, X, LayoutDashboard, Pencil } from 'lucide-react';
 import Card from './ui/Card';
 import { PageHeader } from './ui/PageHeader';
 import { Modal } from './ui/Modal';
@@ -18,10 +18,11 @@ interface DashboardProps {
 }
 
 const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
-  const { investments, income, creditCards, debts, mortgages, transactions, budgets, goals, addGoal, removeGoal, preferences } = useFinance();
+  const { investments, income, creditCards, debts, mortgages, transactions, budgets, goals, addGoal, updateGoal, removeGoal, preferences } = useFinance();
   const data = { investments, income, creditCards, debts, mortgages };
   const currency = preferences.currency;
   const [showAddGoal, setShowAddGoal] = useState(false);
+  const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
   const [newGoal, setNewGoal] = useState({ name: '', target: '', current: '', color: '#3B82F6' });
 
   // Calculations
@@ -318,7 +319,11 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
         <Card title="Financial Goals" className="lg:col-span-2">
           <div className="flex justify-end mb-3 -mt-2">
             <button
-              onClick={() => setShowAddGoal(true)}
+              onClick={() => {
+                setEditingGoalId(null);
+                setNewGoal({ name: '', target: '', current: '', color: '#3B82F6' });
+                setShowAddGoal(true);
+              }}
               className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 transition-colors"
             >
               <Plus className="w-3.5 h-3.5" /> Add Goal
@@ -339,8 +344,19 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
                     <div className="flex items-center gap-2">
                       <span className="font-medium text-gray-700 dark:text-slate-200">{goal.name}</span>
                       <button
+                        onClick={() => {
+                          setEditingGoalId(goal.id);
+                          setNewGoal({ name: goal.name, target: goal.target, current: currentAmount.toString(), color: goal.color });
+                          setShowAddGoal(true);
+                        }}
+                        className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 text-slate-400 hover:text-blue-600 transition-opacity"
+                        title="Edit goal"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
                         onClick={() => removeGoal(goal.id)}
-                        className="opacity-0 group-hover:opacity-100 text-gray-400 hover:text-red-500 transition-opacity"
+                        className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 text-gray-400 hover:text-red-500 transition-opacity"
                         title="Remove goal"
                       >
                         <X className="w-3.5 h-3.5" />
@@ -369,13 +385,13 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
 
       <Modal
         isOpen={showAddGoal}
-        onClose={() => setShowAddGoal(false)}
-        title="Add Financial Goal"
+        onClose={() => { setShowAddGoal(false); setEditingGoalId(null); }}
+        title={editingGoalId ? 'Edit Financial Goal' : 'Add Financial Goal'}
         subtitle="Track progress toward a custom savings or investment target"
         footer={
           <>
             <button
-              onClick={() => setShowAddGoal(false)}
+              onClick={() => { setShowAddGoal(false); setEditingGoalId(null); }}
               className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
             >
               Cancel
@@ -383,19 +399,28 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
             <button
               onClick={async () => {
                 if (!newGoal.name || !newGoal.target) return;
-                await addGoal({
+                const existing = goals.find((g) => g.id === editingGoalId);
+                const payload = {
                   name: newGoal.name,
                   target: newGoal.target,
                   current: newGoal.current || '0',
                   color: newGoal.color,
-                  linkedType: 'custom',
-                });
+                  linkedType: (existing?.linkedType && existing.linkedType !== 'custom' && newGoal.current === existing.current)
+                    ? existing.linkedType
+                    : 'custom' as const,
+                };
+                if (editingGoalId) {
+                  await updateGoal(editingGoalId, payload);
+                } else {
+                  await addGoal(payload);
+                }
+                setEditingGoalId(null);
                 setNewGoal({ name: '', target: '', current: '', color: '#3B82F6' });
                 setShowAddGoal(false);
               }}
               className="px-5 py-2 bg-blue-600 text-white text-sm font-semibold rounded-xl hover:bg-blue-700 transition-colors"
             >
-              Save Goal
+              {editingGoalId ? 'Save Changes' : 'Save Goal'}
             </button>
           </>
         }

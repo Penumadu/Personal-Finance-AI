@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
-import { DollarSign, Plus, Trash2 } from 'lucide-react';
+import { DollarSign, Plus, Trash2, Pencil } from 'lucide-react';
 import Card from './ui/Card';
 import { PageHeader } from './ui/PageHeader';
 import { Modal } from './ui/Modal';
@@ -27,10 +27,11 @@ const frequencyMultipliers: Record<string, number> = {
 };
 
 const IncomeTracker: React.FC = () => {
-  const { income: sources, addIncome, removeIncome } = useFinance();
+  const { income: sources, addIncome, updateIncome, removeIncome } = useFinance();
 
   const [effectiveTaxRate, setEffectiveTaxRate] = useState(26);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [newSource, setNewSource] = useState<IncomeSource>({
     id: '',
     source_type: 'salary',
@@ -70,16 +71,33 @@ const IncomeTracker: React.FC = () => {
     ];
   };
 
+  const openAddModal = () => {
+    setEditingId(null);
+    setNewSource({ id: '', source_type: 'salary', source_name: '', amount: '', frequency: 'monthly' });
+    setShowAddModal(true);
+  };
+
+  const openEditModal = (source: IncomeSource) => {
+    setEditingId(source.id);
+    setNewSource({ ...source });
+    setShowAddModal(true);
+  };
+
   const addSource = async () => {
     if (newSource.source_name && newSource.amount) {
       try {
         const { id: _id, ...sourceData } = newSource;
-        await addIncome(sourceData);
+        if (editingId) {
+          await updateIncome(editingId, sourceData);
+        } else {
+          await addIncome(sourceData);
+        }
+        setEditingId(null);
         setNewSource({ id: '', source_type: 'salary', source_name: '', amount: '', frequency: 'monthly' });
         setShowAddModal(false);
       } catch (error) {
-        console.error("Error adding income source: ", error);
-        alert("Failed to add income source.");
+        console.error("Error saving income source: ", error);
+        alert("Failed to save income source.");
       }
     }
   };
@@ -107,7 +125,7 @@ const IncomeTracker: React.FC = () => {
         accent="blue"
         actions={
           <button
-            onClick={() => setShowAddModal(true)}
+            onClick={openAddModal}
             className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 text-white text-sm font-semibold rounded-xl hover:bg-blue-700 transition-colors shadow-sm"
           >
             <Plus className="w-4 h-4" />
@@ -217,13 +235,23 @@ const IncomeTracker: React.FC = () => {
           {sources.map((source) => {
             const monthlyAmount = parseFloat(source.amount) * (frequencyMultipliers[source.frequency] || 1);
             return (
-              <div key={source.id} className="p-4 bg-gray-50 rounded-lg border border-gray-200 relative group">
-                <button
-                  onClick={() => removeSource(source.id)}
-                  className="absolute top-2 right-2 p-1 text-gray-400 hover:text-red-600 opacity-0 group-hover:opacity-100 transition-opacity"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+              <div key={source.id} className="p-4 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700/80 relative group">
+                <div className="absolute top-2.5 right-2.5 flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                  <button
+                    onClick={() => openEditModal(source)}
+                    className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/50 rounded-lg transition-colors"
+                    title="Edit income source"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() => removeSource(source.id)}
+                    className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/50 rounded-lg transition-colors"
+                    title="Delete income source"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
                 <div className="flex items-center justify-between mb-3">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-lg flex items-center justify-center" style={{ backgroundColor: `${typeColors[source.source_type]}20` }}>
@@ -252,16 +280,16 @@ const IncomeTracker: React.FC = () => {
         </div>
       </Card>
 
-      {/* Add Income Modal */}
+      {/* Add/Edit Income Modal */}
       <Modal
         isOpen={showAddModal}
-        onClose={() => setShowAddModal(false)}
-        title="Add Income Source"
+        onClose={() => { setShowAddModal(false); setEditingId(null); }}
+        title={editingId ? 'Edit Income Source' : 'Add Income Source'}
         subtitle="Track salary, freelance, rental, or investment income"
         footer={
           <>
-            <button onClick={() => setShowAddModal(false)} className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl">Cancel</button>
-            <button onClick={addSource} className="px-5 py-2 bg-blue-600 text-white text-sm font-semibold rounded-xl hover:bg-blue-700">Add Income Source</button>
+            <button onClick={() => { setShowAddModal(false); setEditingId(null); }} className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl">Cancel</button>
+            <button onClick={addSource} className="px-5 py-2 bg-blue-600 text-white text-sm font-semibold rounded-xl hover:bg-blue-700">{editingId ? 'Save Changes' : 'Add Income Source'}</button>
           </>
         }
       >
