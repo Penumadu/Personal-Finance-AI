@@ -20,6 +20,19 @@ import {
   SAMPLE_RECURRING_BILLS,
 } from '../lib/sampleData';
 
+export interface StockHolding {
+  id: string;
+  symbol: string;
+  name?: string;
+  shares: number;
+  avgCost?: number;
+  lastPrice?: number;
+  previousClose?: number;
+  dayChangePercent?: number;
+  currency?: string;
+  lastSyncedAt?: string;
+}
+
 export interface InvestmentItem {
   id: string;
   name: string;
@@ -30,6 +43,8 @@ export interface InvestmentItem {
   provider: string;
   risk_level: 'low' | 'medium' | 'high';
   last_updated: string;
+  holdings?: StockHolding[];
+  cash_balance?: string;
 }
 
 export interface IncomeItem {
