@@ -1,6 +1,7 @@
 import React from 'react';
 import { Lightbulb, TrendingDown, TrendingUp, AlertCircle, ArrowRight, Wallet, ShieldCheck, Zap } from 'lucide-react';
 import Card from './ui/Card';
+import { PageHeader } from './ui/PageHeader';
 import { useFinance } from '../context/FinanceContext';
 import { getMonthlyIncome, getMonthlyExpenses } from '../lib/financeMath';
 
@@ -266,15 +267,12 @@ const AIInsights: React.FC<AIInsightsProps> = ({ onNavigate }) => {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center gap-3">
-        <div className="w-12 h-12 bg-blue-100 rounded-xl flex items-center justify-center">
-          <Lightbulb className="w-6 h-6 text-blue-600" />
-        </div>
-        <div>
-          <h2 className="text-2xl font-bold text-gray-900">AI Financial Insights</h2>
-          <p className="text-gray-500">Personalized recommendations based on your unique financial profile</p>
-        </div>
-      </div>
+      <PageHeader
+        title="AI Financial Insights"
+        subtitle="Personalized recommendations and financial ratios from your live profile"
+        icon={Lightbulb}
+        accent="amber"
+      />
 
       {/* Analyst Financial Ratios Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

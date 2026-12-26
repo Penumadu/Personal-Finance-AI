@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { PieChart as PieChartIcon, Tag, AlertTriangle, Plus, X, FileUp, Loader2, Check, Search, Download } from 'lucide-react';
 import Card from './ui/Card';
+import { PageHeader, SegmentedTabs } from './ui/PageHeader';
 import { useFinance, TransactionItem } from '../context/FinanceContext';
 import { getMonthlyIncome } from '../lib/financeMath';
 
@@ -212,41 +213,40 @@ const BudgetAnalyzer: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-12 h-12 bg-emerald-100 rounded-xl flex items-center justify-center shrink-0">
-            <PieChartIcon className="w-6 h-6 text-emerald-600" />
+      <PageHeader
+        title="Budget Analyzer"
+        subtitle="Track spending, 50/30/20 allocation, and statement imports"
+        icon={PieChartIcon}
+        accent="emerald"
+        actions={
+          <div className="flex flex-col sm:flex-row items-center gap-2 w-full sm:w-auto">
+            <button
+              onClick={() => setShowImportModal(true)}
+              className="w-full sm:w-auto px-4 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm rounded-xl font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors flex items-center justify-center gap-2"
+            >
+              <FileUp className="w-4 h-4" />
+              Import CSV
+            </button>
+            <button
+              onClick={() => setShowAddTx(true)}
+              className="w-full sm:w-auto px-4 py-2.5 bg-emerald-600 text-white text-sm rounded-xl font-semibold hover:bg-emerald-700 transition-colors shadow-sm flex items-center justify-center gap-2"
+            >
+              <Plus className="w-4 h-4" />
+              Add Expense
+            </button>
           </div>
-          <div>
-            <h2 className="text-xl sm:text-2xl font-bold text-gray-900">Budget Analyzer</h2>
-            <p className="text-xs sm:text-sm text-gray-500">Track spending and manage budgets</p>
-          </div>
-        </div>
-        <div className="flex flex-col sm:flex-row items-center gap-2 w-full sm:w-auto">
-          <button 
-            onClick={() => setShowImportModal(true)} 
-            className="w-full sm:w-auto px-4 py-2 bg-white border border-gray-300 text-gray-700 rounded-lg font-medium hover:bg-gray-50 transition-colors flex items-center justify-center gap-2"
-          >
-            <FileUp className="w-4 h-4" />
-            Upload Statements
-          </button>
-          <button 
-            onClick={() => setShowAddTx(true)} 
-            className="w-full sm:w-auto px-4 py-2 bg-emerald-600 text-white rounded-lg font-medium hover:bg-emerald-700 transition-colors flex items-center justify-center gap-2"
-          >
-            <Plus className="w-4 h-4" />
-            Add Expense
-          </button>
-        </div>
-      </div>
+        }
+      />
 
-      <div className="flex gap-2 sm:gap-4 border-b border-gray-200 pb-2 overflow-x-auto no-scrollbar whitespace-nowrap">
-        {['overview', 'transactions', 'budgets'].map(tab => (
-          <button key={tab} onClick={() => setActiveTab(tab as any)} className={`px-3 sm:px-4 py-2 rounded-lg text-sm sm:text-base font-medium transition-colors capitalize ${activeTab === tab ? 'bg-emerald-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}>
-            {tab}
-          </button>
-        ))}
-      </div>
+      <SegmentedTabs
+        tabs={[
+          { id: 'overview', label: 'Overview' },
+          { id: 'transactions', label: 'Transactions' },
+          { id: 'budgets', label: 'Budget Limits' },
+        ]}
+        activeTab={activeTab}
+        onChange={setActiveTab}
+      />
 
       {activeTab === 'overview' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

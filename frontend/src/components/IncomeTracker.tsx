@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
-import { DollarSign, Plus, Trash2, TrendingUp, Calendar, PiggyBank } from 'lucide-react';
+import { DollarSign, Plus, Trash2 } from 'lucide-react';
 import Card from './ui/Card';
+import { PageHeader } from './ui/PageHeader';
 import { useFinance, IncomeItem } from '../context/FinanceContext';
 
 type IncomeSource = IncomeItem;
@@ -97,49 +98,39 @@ const IncomeTracker: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl sm:text-2xl font-bold text-gray-900">Income Tracker</h2>
-          <p className="text-xs sm:text-sm text-gray-500 mt-1">Manage your income sources and track earnings</p>
-        </div>
-        <button
-          onClick={() => setShowAddModal(true)}
-          className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
-        >
-          <Plus className="w-4 h-4" />
-          Add Income
-        </button>
-      </div>
+      <PageHeader
+        title="Income Tracker"
+        subtitle="Manage income streams and estimate after-tax take-home pay"
+        icon={DollarSign}
+        accent="blue"
+        actions={
+          <button
+            onClick={() => setShowAddModal(true)}
+            className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 text-white text-sm font-semibold rounded-xl hover:bg-blue-700 transition-colors shadow-sm"
+          >
+            <Plus className="w-4 h-4" />
+            Add Income
+          </button>
+        }
+      />
 
       {/* Summary Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <Card className="bg-gradient-to-br from-green-50 to-green-100 p-3 sm:p-4">
-          <div className="text-center">
-            <DollarSign className="w-6 h-6 sm:w-8 sm:h-8 mx-auto mb-2 text-green-600" />
-            <p className="text-[10px] sm:text-sm text-green-600 font-medium uppercase tracking-wider">Monthly</p>
-            <p className="text-lg sm:text-2xl font-bold text-green-900 mt-1">${totalMonthly.toLocaleString()}</p>
-          </div>
+        <Card>
+          <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Monthly Gross</p>
+          <p className="text-lg sm:text-2xl font-heading font-bold text-emerald-600 dark:text-emerald-400 mt-1">${totalMonthly.toLocaleString()}</p>
         </Card>
-        <Card className="bg-gradient-to-br from-blue-50 to-blue-100 p-3 sm:p-4">
-          <div className="text-center">
-            <Calendar className="w-6 h-6 sm:w-8 sm:h-8 mx-auto mb-2 text-blue-600" />
-            <p className="text-[10px] sm:text-sm text-blue-600 font-medium uppercase tracking-wider">Annual</p>
-            <p className="text-lg sm:text-2xl font-bold text-blue-900 mt-1">${totalAnnual.toLocaleString()}</p>
-          </div>
+        <Card>
+          <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Annual Gross</p>
+          <p className="text-lg sm:text-2xl font-heading font-bold text-blue-600 dark:text-blue-400 mt-1">${totalAnnual.toLocaleString()}</p>
         </Card>
-        <Card className="bg-gradient-to-br from-purple-50 to-purple-100 p-3 sm:p-4">
-          <div className="text-center">
-            <PiggyBank className="w-6 h-6 sm:w-8 sm:h-8 mx-auto mb-2 text-purple-600" />
-            <p className="text-[10px] sm:text-sm text-purple-600 font-medium uppercase tracking-wider">Sources</p>
-            <p className="text-lg sm:text-2xl font-bold text-purple-900 mt-1">{sources.length}</p>
-          </div>
+        <Card>
+          <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Income Sources</p>
+          <p className="text-lg sm:text-2xl font-heading font-bold text-slate-900 dark:text-white mt-1">{sources.length}</p>
         </Card>
-        <Card className="bg-gradient-to-br from-orange-50 to-orange-100 p-3 sm:p-4">
-          <div className="text-center">
-            <TrendingUp className="w-6 h-6 sm:w-8 sm:h-8 mx-auto mb-2 text-orange-600" />
-            <p className="text-[10px] sm:text-sm text-orange-600 font-medium uppercase tracking-wider">Avg/Source</p>
-            <p className="text-lg sm:text-2xl font-bold text-orange-900 mt-1">${(sources.length > 0 ? totalMonthly / sources.length : 0).toFixed(0)}</p>
-          </div>
+        <Card>
+          <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Avg / Source</p>
+          <p className="text-lg sm:text-2xl font-heading font-bold text-slate-900 dark:text-white mt-1">${(sources.length > 0 ? totalMonthly / sources.length : 0).toFixed(0)}</p>
         </Card>
       </div>
 

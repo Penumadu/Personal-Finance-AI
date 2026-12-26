@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { PieChart, Pie, Cell, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, AreaChart, Area } from 'recharts';
 import { TrendingUp, DollarSign, Plus, Trash2, Building2, Briefcase, Wallet, PiggyBank, Target, PieChart as PieChartIcon, ArrowUpRight, ArrowDownRight, Shield, Calendar } from 'lucide-react';
 import Card from './ui/Card';
+import { PageHeader, SegmentedTabs } from './ui/PageHeader';
 import { useFinance, InvestmentItem } from '../context/FinanceContext';
 
 type Investment = InvestmentItem;
@@ -149,66 +150,48 @@ const InvestmentsTracker: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-12 h-12 bg-green-100 rounded-xl flex items-center justify-center shrink-0">
-            <PieChartIcon className="w-6 h-6 text-green-600" />
-          </div>
-          <div>
-            <h2 className="text-xl sm:text-2xl font-bold text-gray-900">Investments Tracker</h2>
-            <p className="text-xs sm:text-sm text-gray-500">Canadian Investment Portfolio Management</p>
-          </div>
-        </div>
-        <button onClick={() => setShowAddModal(true)} className="w-full sm:w-auto px-4 py-2 bg-green-600 text-white rounded-lg font-medium hover:bg-green-700 transition-colors flex items-center justify-center gap-2">
-          <Plus className="w-4 h-4" />
-          Add Investment
-        </button>
-      </div>
+      <PageHeader
+        title="Investments Tracker"
+        subtitle="Canadian portfolio allocation, performance & growth projections"
+        icon={PieChartIcon}
+        accent="emerald"
+        actions={
+          <button
+            onClick={() => setShowAddModal(true)}
+            className="w-full sm:w-auto px-4 py-2.5 bg-emerald-600 text-white text-sm rounded-xl font-semibold hover:bg-emerald-700 transition-colors shadow-sm flex items-center justify-center gap-2"
+          >
+            <Plus className="w-4 h-4" />
+            Add Investment
+          </button>
+        }
+      />
 
       {/* Summary Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <Card className="bg-gradient-to-br from-blue-50 to-blue-100 p-3 sm:p-4">
-          <div className="text-center">
-            <p className="text-[10px] sm:text-sm text-blue-600 font-medium uppercase tracking-wider">Total Portfolio</p>
-            <p className="text-lg sm:text-2xl font-bold text-blue-900 mt-1">${totalValue.toLocaleString()}</p>
-          </div>
-        </Card>
-        <Card className="bg-gradient-to-br from-green-50 to-green-100 p-3 sm:p-4">
-          <div className="text-center">
-            <p className="text-[10px] sm:text-sm text-green-600 font-medium uppercase tracking-wider">Weighted Return</p>
-            <p className="text-lg sm:text-2xl font-bold text-green-900 mt-1">{weightedReturn.toFixed(2)}%</p>
-          </div>
-        </Card>
-        <Card className="bg-gradient-to-br from-purple-50 to-purple-100 p-3 sm:p-4">
-          <div className="text-center">
-            <p className="text-[10px] sm:text-sm text-purple-600 font-medium uppercase tracking-wider">YTD Gains</p>
-            <p className="text-lg sm:text-2xl font-bold text-purple-900 mt-1">${totalYTD.toLocaleString(undefined, { maximumFractionDigits: 0 })}</p>
-          </div>
-        </Card>
-        <Card className="bg-gradient-to-br from-orange-50 to-orange-100 p-3 sm:p-4">
-          <div className="text-center">
-            <p className="text-[10px] sm:text-sm text-orange-600 font-medium uppercase tracking-wider">Accounts</p>
-            <p className="text-lg sm:text-2xl font-bold text-orange-900 mt-1">{investments.length}</p>
-          </div>
-        </Card>
+        {[
+          { label: 'Total Portfolio', value: `$${totalValue.toLocaleString()}`, color: 'text-slate-900 dark:text-white' },
+          { label: 'Weighted Return', value: `${weightedReturn.toFixed(2)}%`, color: 'text-emerald-600 dark:text-emerald-400' },
+          { label: 'YTD Gains', value: `$${totalYTD.toLocaleString(undefined, { maximumFractionDigits: 0 })}`, color: 'text-blue-600 dark:text-blue-400' },
+          { label: 'Accounts', value: `${investments.length}`, color: 'text-slate-900 dark:text-white' },
+        ].map((stat) => (
+          <Card key={stat.label}>
+            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">{stat.label}</p>
+            <p className={`text-lg sm:text-2xl font-heading font-bold mt-1 ${stat.color}`}>{stat.value}</p>
+          </Card>
+        ))}
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-2 sm:gap-4 border-b border-gray-200 pb-2 overflow-x-auto no-scrollbar whitespace-nowrap">
-        <button onClick={() => setActiveTab('overview')} className={`px-3 sm:px-4 py-2 rounded-lg text-sm sm:text-base font-medium transition-colors ${activeTab === 'overview' ? 'bg-green-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}>
-          Overview
-        </button>
-        <button onClick={() => setActiveTab('breakdown')} className={`px-3 sm:px-4 py-2 rounded-lg text-sm sm:text-base font-medium transition-colors ${activeTab === 'breakdown' ? 'bg-green-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}>
-          Breakdown
-        </button>
-        <button onClick={() => setActiveTab('performance')} className={`px-3 sm:px-4 py-2 rounded-lg text-sm sm:text-base font-medium transition-colors ${activeTab === 'performance' ? 'bg-green-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}>
-          Performance
-        </button>
-        <button onClick={() => setActiveTab('projection')} className={`px-3 sm:px-4 py-2 rounded-lg text-sm sm:text-base font-medium transition-colors ${activeTab === 'projection' ? 'bg-green-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}>
-          Growth Projection
-        </button>
-      </div>
+      <SegmentedTabs
+        tabs={[
+          { id: 'overview', label: 'Overview' },
+          { id: 'breakdown', label: 'Breakdown' },
+          { id: 'performance', label: 'Performance' },
+          { id: 'projection', label: 'Growth Projection' },
+        ]}
+        activeTab={activeTab}
+        onChange={setActiveTab}
+      />
 
       {activeTab === 'overview' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

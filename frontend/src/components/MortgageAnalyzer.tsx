@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar, AreaChart, Area, Legend } from 'recharts';
 import { DollarSign, Home, Building2, TrendingDown, Globe, Info, Leaf, BarChart3, X } from 'lucide-react';
 import Card from './ui/Card';
+import { PageHeader, SegmentedTabs } from './ui/PageHeader';
 import { useFinance, MortgageItem } from '../context/FinanceContext';
 import { getEffectiveMonthlyRate, calculateMortgagePayment } from '../lib/financeMath';
 
@@ -305,69 +306,48 @@ const MortgageAnalyzer: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-12 h-12 bg-blue-100 rounded-xl flex items-center justify-center shrink-0">
-            <Building2 className="w-6 h-6 text-blue-600" />
-          </div>
-          <div>
-            <h2 className="text-xl sm:text-2xl font-bold text-gray-900">Mortgage Analyzer</h2>
-            <p className="text-xs sm:text-sm text-gray-500">Canadian Real Estate Portfolio Management</p>
-          </div>
-        </div>
-        <button onClick={() => setShowAddProperty(true)} className="w-full sm:w-auto px-4 py-2 bg-green-600 text-white rounded-lg font-medium hover:bg-green-700 transition-colors flex items-center justify-center gap-2">
-          <Home className="w-4 h-4" />
-          Add Property
-        </button>
-      </div>
+      <PageHeader
+        title="Mortgage Analyzer"
+        subtitle="Canadian Real Estate Portfolio & Refinance Intelligence"
+        icon={Building2}
+        accent="blue"
+        actions={
+          <button
+            onClick={() => setShowAddProperty(true)}
+            className="w-full sm:w-auto px-4 py-2.5 bg-blue-600 text-white text-sm rounded-xl font-semibold hover:bg-blue-700 transition-colors shadow-sm flex items-center justify-center gap-2"
+          >
+            <Home className="w-4 h-4" />
+            Add Property
+          </button>
+        }
+      />
 
       {/* Portfolio Summary */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
-        <Card className="bg-gradient-to-br from-blue-50 to-blue-100 p-3 sm:p-4">
-          <div className="text-center">
-            <p className="text-[10px] sm:text-sm text-blue-600 font-medium uppercase tracking-wider">Portfolio Value</p>
-            <p className="text-lg sm:text-xl font-bold text-blue-900 mt-1">${totalPortfolioValue.toLocaleString()}</p>
-          </div>
-        </Card>
-        <Card className="bg-gradient-to-br from-red-50 to-red-100 p-3 sm:p-4">
-          <div className="text-center">
-            <p className="text-[10px] sm:text-sm text-red-600 font-medium uppercase tracking-wider">Total Mortgage</p>
-            <p className="text-lg sm:text-xl font-bold text-red-900 mt-1">${totalMortgageBalance.toLocaleString()}</p>
-          </div>
-        </Card>
-        <Card className="bg-gradient-to-br from-green-50 to-green-100 p-3 sm:p-4">
-          <div className="text-center">
-            <p className="text-[10px] sm:text-sm text-green-600 font-medium uppercase tracking-wider">Total Equity</p>
-            <p className="text-lg sm:text-xl font-bold text-green-900 mt-1">${totalEquity.toLocaleString()}</p>
-          </div>
-        </Card>
-        <Card className="bg-gradient-to-br from-purple-50 to-purple-100 p-3 sm:p-4">
-          <div className="text-center">
-            <p className="text-[10px] sm:text-sm text-purple-600 font-medium uppercase tracking-wider">Avg. Rate</p>
-            <p className="text-lg sm:text-xl font-bold text-purple-900 mt-1">{weightedAvgRate.toFixed(2)}%</p>
-          </div>
-        </Card>
-        <Card className="bg-gradient-to-br from-orange-50 to-orange-100 p-3 sm:p-4">
-          <div className="text-center">
-            <p className="text-[10px] sm:text-sm text-orange-600 font-medium uppercase tracking-wider">Properties</p>
-            <p className="text-lg sm:text-xl font-bold text-orange-900 mt-1">{properties.length}</p>
-          </div>
-        </Card>
+        {[
+          { label: 'Portfolio Value', value: `$${totalPortfolioValue.toLocaleString()}`, color: 'text-slate-900 dark:text-white' },
+          { label: 'Total Mortgage', value: `$${totalMortgageBalance.toLocaleString()}`, color: 'text-red-600 dark:text-red-400' },
+          { label: 'Total Equity', value: `$${totalEquity.toLocaleString()}`, color: 'text-emerald-600 dark:text-emerald-400' },
+          { label: 'Avg. Rate', value: `${weightedAvgRate.toFixed(2)}%`, color: 'text-blue-600 dark:text-blue-400' },
+          { label: 'Properties', value: `${properties.length}`, color: 'text-slate-900 dark:text-white' },
+        ].map((stat) => (
+          <Card key={stat.label}>
+            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">{stat.label}</p>
+            <p className={`text-lg sm:text-xl font-heading font-bold mt-1 ${stat.color}`}>{stat.value}</p>
+          </Card>
+        ))}
       </div>
 
       {/* Property Tabs */}
-      <div className="flex gap-2 sm:gap-4 border-b border-gray-200 pb-2 overflow-x-auto no-scrollbar whitespace-nowrap">
-        <button onClick={() => setActiveTab('overview')} className={`px-3 sm:px-4 py-2 rounded-lg text-sm sm:text-base font-medium transition-colors ${activeTab === 'overview' ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}>
-          Overview
-        </button>
-        <button onClick={() => setActiveTab('analysis')} className={`px-3 sm:px-4 py-2 rounded-lg text-sm sm:text-base font-medium transition-colors ${activeTab === 'analysis' ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}>
-          EMI Analysis
-        </button>
-        <button onClick={() => setActiveTab('forecast')} className={`px-3 sm:px-4 py-2 rounded-lg text-sm sm:text-base font-medium transition-colors ${activeTab === 'forecast' ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}>
-          Market Forecast
-        </button>
-      </div>
+      <SegmentedTabs
+        tabs={[
+          { id: 'overview', label: 'Overview' },
+          { id: 'analysis', label: 'EMI & Prepayment' },
+          { id: 'forecast', label: 'Market Forecast' },
+        ]}
+        activeTab={activeTab}
+        onChange={setActiveTab}
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Properties List */}

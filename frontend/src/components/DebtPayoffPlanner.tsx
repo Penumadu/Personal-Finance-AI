@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { Target, DollarSign, TrendingUp, Calendar, Plus, Trophy, X } from 'lucide-react';
 import Card from './ui/Card';
+import { PageHeader } from './ui/PageHeader';
 import { useFinance, DebtItem } from '../context/FinanceContext';
 
 type Debt = DebtItem;
@@ -136,15 +137,21 @@ const DebtPayoffPlanner: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl sm:text-2xl font-bold text-gray-900">Debt Payoff Planner</h2>
-          <p className="text-xs sm:text-sm text-gray-500 mt-1">Plan your debt-free journey with smart strategies</p>
-        </div>
-        <button onClick={() => setShowAddModal(true)} className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
-          <Plus className="w-4 h-4" />Add Debt
-        </button>
-      </div>
+      <PageHeader
+        title="Debt Payoff Planner"
+        subtitle="Compare Avalanche vs. Snowball strategies with rollover math"
+        icon={Target}
+        accent="indigo"
+        actions={
+          <button
+            onClick={() => setShowAddModal(true)}
+            className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 text-white text-sm font-semibold rounded-xl hover:bg-blue-700 transition-colors shadow-sm"
+          >
+            <Plus className="w-4 h-4" />
+            Add Debt
+          </button>
+        }
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card title="Your Debts">

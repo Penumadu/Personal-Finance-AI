@@ -3,8 +3,9 @@ import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, BarChart, Bar, Legend
 } from 'recharts';
-import { TrendingUp, CreditCard, Target, AlertTriangle, ArrowUpRight, PiggyBank, PieChart as PieChartIcon, ShieldCheck, Plus, X } from 'lucide-react';
+import { TrendingUp, CreditCard, Target, AlertTriangle, ArrowUpRight, PiggyBank, PieChart as PieChartIcon, ShieldCheck, Plus, X, LayoutDashboard } from 'lucide-react';
 import Card from './ui/Card';
+import { PageHeader } from './ui/PageHeader';
 import { useFinance } from '../context/FinanceContext';
 import { getMonthlyIncome, getMonthlyExpenses, formatMoney } from '../lib/financeMath';
 import type { Page } from './AIInsights';
@@ -134,33 +135,26 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Financial Dashboard</h1>
-          <p className="text-gray-500 mt-1">
-            Welcome back! Here's your financial overview — {new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="Financial Dashboard"
+        subtitle={`Your live financial overview — ${new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}`}
+        icon={LayoutDashboard}
+        accent="blue"
+      />
 
       {/* Quick Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {quickStats.map((stat, index) => (
-          <Card key={index} className={`bg-gradient-to-br ${
-            stat.color === 'blue' ? 'from-blue-50/80 to-blue-100/50 border-blue-100' :
-            stat.color === 'green' ? 'from-emerald-50/80 to-emerald-100/50 border-emerald-100' :
-            stat.color === 'purple' ? 'from-indigo-50/80 to-indigo-100/50 border-indigo-100' :
-            'from-amber-50/80 to-amber-100/50 border-amber-100'
-          }`}>
-            <div className="flex items-center justify-between">
+          <Card key={index}>
+            <div className="flex items-start justify-between gap-2">
               <div>
-                <p className="text-sm text-gray-500">{stat.label}</p>
-                <p className="text-2xl font-bold mt-1">{stat.value}</p>
+                <p className="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">{stat.label}</p>
+                <p className="text-2xl font-heading font-bold text-slate-900 dark:text-white mt-1.5">{stat.value}</p>
               </div>
-              <span className={`text-sm font-medium ${
-                stat.trend === 'up' ? 'text-green-600' :
-                stat.trend === 'down' ? 'text-red-600' : 'text-gray-600'
+              <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+                stat.trend === 'up' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300' :
+                stat.trend === 'down' ? 'bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-300' :
+                'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
               }`}>
                 {stat.change}
               </span>
