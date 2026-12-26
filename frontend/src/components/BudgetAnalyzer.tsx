@@ -6,7 +6,7 @@ import { PageHeader, SegmentedTabs } from './ui/PageHeader';
 import { Modal } from './ui/Modal';
 import { ChartTooltip } from './ui/ChartTooltip';
 import { useFinance, TransactionItem } from '../context/FinanceContext';
-import { getMonthlyIncome } from '../lib/financeMath';
+import { getMonthlyIncome, getPropertyMonthlyExpenses } from '../lib/financeMath';
 
 type Transaction = TransactionItem;
 
@@ -211,7 +211,7 @@ const BudgetAnalyzer: React.FC = () => {
     }
   };
 
-  const totalMortgagePayment = mortgages.reduce((sum, m) => sum + parseFloat(m.monthlyPayment || '0'), 0);
+  const totalMortgagePayment = mortgages.reduce((sum, m) => sum + getPropertyMonthlyExpenses(m).totalMonthly, 0);
   const totalSpent = transactions.reduce((sum, tx) => sum + parseFloat(tx.amount), 0) + totalMortgagePayment;
   const totalBudget = budgets.reduce((sum, b) => sum + parseFloat(b.limit), 0);
 
@@ -530,7 +530,12 @@ const BudgetAnalyzer: React.FC = () => {
                     style={{ width: `${percent}%` }}
                   />
                 </div>
-                <p className="text-xs text-gray-500 mt-2 text-right">{percent.toFixed(0)}% used</p>
+                <p className="text-xs text-gray-500 mt-2 text-right">
+                  {budget.category === 'Housing' && totalMortgagePayment > 0
+                    ? `Includes $${Math.round(totalMortgagePayment).toLocaleString()}/mo mortgage, tax, insurance & HOA · `
+                    : ''}
+                  {percent.toFixed(0)}% used
+                </p>
               </Card>
             );
           })}

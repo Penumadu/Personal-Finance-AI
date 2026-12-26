@@ -35,6 +35,29 @@ export function getMonthlyIncome(income: IncomeItem[]): number {
   }, 0);
 }
 
+export function getPropertyMonthlyExpenses(m: MortgageItem): {
+  mortgage: number;
+  propertyTax: number;
+  insurance: number;
+  hoa: number;
+  totalMonthly: number;
+  totalAnnual: number;
+} {
+  const mortgage = parseFloat(m.monthlyPayment || '0') || 0;
+  const propertyTax = (parseFloat(m.propertyTaxAnnual || '0') || 0) / 12;
+  const insurance = parseFloat(m.homeInsuranceMonthly || '0') || 0;
+  const hoa = parseFloat(m.hoaMonthly || '0') || 0;
+  const totalMonthly = mortgage + propertyTax + insurance + hoa;
+  return {
+    mortgage,
+    propertyTax,
+    insurance,
+    hoa,
+    totalMonthly,
+    totalAnnual: totalMonthly * 12,
+  };
+}
+
 export function getMonthlyExpenses(
   transactions: TransactionItem[],
   mortgages: MortgageItem[],
@@ -47,7 +70,7 @@ export function getMonthlyExpenses(
   debtPayments: number;
   totalMonthlyOutflow: number;
 } {
-  const mortgagePayments = mortgages.reduce((sum, m) => sum + (parseFloat(m.monthlyPayment) || 0), 0);
+  const mortgagePayments = mortgages.reduce((sum, m) => sum + getPropertyMonthlyExpenses(m).totalMonthly, 0);
   const loanMinimums = debts.reduce((sum, d) => sum + (parseFloat(d.minimum_payment) || 0), 0);
   // Estimate 3% minimum payment on carrying credit card balances
   const ccMinimums = creditCards.reduce((sum, cc) => {

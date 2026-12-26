@@ -56,6 +56,9 @@ export interface MortgageItem {
   currentBalance: string;
   interestRate: string;
   monthlyPayment: string;
+  propertyTaxAnnual?: string;
+  homeInsuranceMonthly?: string;
+  hoaMonthly?: string;
   originalAmount: string;
   startDate: string;
   termMonths: string;

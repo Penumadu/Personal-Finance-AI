@@ -6,7 +6,7 @@ import { PageHeader, SegmentedTabs } from './ui/PageHeader';
 import { Modal } from './ui/Modal';
 import { ChartTooltip } from './ui/ChartTooltip';
 import { useFinance, MortgageItem } from '../context/FinanceContext';
-import { getEffectiveMonthlyRate, calculateMortgagePayment } from '../lib/financeMath';
+import { getEffectiveMonthlyRate, calculateMortgagePayment, getPropertyMonthlyExpenses } from '../lib/financeMath';
 
 type Property = MortgageItem;
 
@@ -33,6 +33,9 @@ const MortgageAnalyzer: React.FC = () => {
     currentBalance: '',
     interestRate: '',
     monthlyPayment: '',
+    propertyTaxAnnual: '',
+    homeInsuranceMonthly: '',
+    hoaMonthly: '',
     originalAmount: '',
     startDate: '',
     termMonths: '300',
@@ -257,7 +260,7 @@ const MortgageAnalyzer: React.FC = () => {
     setEditingPropertyId(null);
     setNewProperty({
       name: '', address: '', propertyValue: '', currentBalance: '',
-      interestRate: '', monthlyPayment: '', originalAmount: '',
+      interestRate: '', monthlyPayment: '', propertyTaxAnnual: '', homeInsuranceMonthly: '', hoaMonthly: '', originalAmount: '',
       startDate: '', termMonths: '300', loanType: 'fixed',
       renewalDate: '', paymentFrequency: 'monthly'
     });
@@ -282,6 +285,9 @@ const MortgageAnalyzer: React.FC = () => {
       currentBalance: newProperty.currentBalance,
       interestRate: newProperty.interestRate || '5.0',
       monthlyPayment: newProperty.monthlyPayment || '2500',
+      propertyTaxAnnual: newProperty.propertyTaxAnnual || '0',
+      homeInsuranceMonthly: newProperty.homeInsuranceMonthly || '0',
+      hoaMonthly: newProperty.hoaMonthly || '0',
       originalAmount: newProperty.originalAmount || newProperty.currentBalance,
       startDate: newProperty.startDate || today,
       termMonths: newProperty.termMonths || '300',
@@ -304,7 +310,7 @@ const MortgageAnalyzer: React.FC = () => {
       setShowAddProperty(false);
       setNewProperty({
         name: '', address: '', propertyValue: '', currentBalance: '',
-        interestRate: '', monthlyPayment: '', originalAmount: '',
+        interestRate: '', monthlyPayment: '', propertyTaxAnnual: '', homeInsuranceMonthly: '', hoaMonthly: '', originalAmount: '',
         startDate: '', termMonths: '300', loanType: 'fixed',
         renewalDate: '', paymentFrequency: 'monthly'
       });
@@ -445,6 +451,85 @@ const MortgageAnalyzer: React.FC = () => {
         <div className="lg:col-span-2 space-y-4">
           {activeTab === 'overview' && selectedProperty && (
             <>
+              {/* Total Home Expenses (Mortgage + Property Tax + Insurance + HOA) */}
+              {(() => {
+                const exp = getPropertyMonthlyExpenses(selectedProperty);
+                const portfolioTotalMonthly = properties.reduce((sum, p) => sum + getPropertyMonthlyExpenses(p).totalMonthly, 0);
+                const items = [
+                  { label: 'Mortgage Payment (P&I)', monthly: exp.mortgage, color: 'bg-blue-500' },
+                  { label: 'Property Tax', monthly: exp.propertyTax, color: 'bg-amber-500' },
+                  { label: 'Home Insurance', monthly: exp.insurance, color: 'bg-emerald-500' },
+                  ...(exp.hoa > 0 ? [{ label: 'Condo / HOA Fees', monthly: exp.hoa, color: 'bg-purple-500' }] : []),
+                ];
+
+                return (
+                  <Card
+                    title="Total Home Expenses"
+                    subtitle={`${selectedProperty.name} — All-in monthly & annual carrying cost`}
+                    headerAction={
+                      properties.length > 1 ? (
+                        <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 tabular-nums">
+                          All Properties: ${Math.round(portfolioTotalMonthly).toLocaleString()}/mo
+                        </span>
+                      ) : undefined
+                    }
+                  >
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-5">
+                      <div className="p-4 rounded-xl bg-slate-900 dark:bg-slate-800 text-white">
+                        <p className="text-xs text-slate-300 font-medium uppercase tracking-wider">Total Monthly Cost</p>
+                        <p className="text-2xl sm:text-3xl font-heading font-bold tabular-nums mt-1">
+                          ${exp.totalMonthly.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </p>
+                      </div>
+                      <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                        <p className="text-xs text-slate-500 dark:text-slate-400 font-medium uppercase tracking-wider">Total Annual Cost</p>
+                        <p className="text-2xl sm:text-3xl font-heading font-bold tabular-nums text-slate-900 dark:text-white mt-1">
+                          ${Math.round(exp.totalAnnual).toLocaleString()}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Stacked Proportion Bar */}
+                    {exp.totalMonthly > 0 && (
+                      <div className="w-full h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden flex mb-5">
+                        {items.map((item) => (
+                          <div
+                            key={item.label}
+                            className={`${item.color} h-full`}
+                            style={{ width: `${(item.monthly / exp.totalMonthly) * 100}%` }}
+                            title={`${item.label}: $${item.monthly.toFixed(0)}/mo`}
+                          />
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Itemized Breakdown */}
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {items.map((item) => {
+                        const pct = exp.totalMonthly > 0 ? (item.monthly / exp.totalMonthly) * 100 : 0;
+                        return (
+                          <div key={item.label} className="py-2.5 flex items-center justify-between text-sm">
+                            <div className="flex items-center gap-2.5">
+                              <span className={`w-2.5 h-2.5 rounded-full ${item.color}`} />
+                              <span className="font-medium text-slate-700 dark:text-slate-200">{item.label}</span>
+                              <span className="text-xs text-slate-400 tabular-nums">({pct.toFixed(0)}%)</span>
+                            </div>
+                            <div className="text-right tabular-nums">
+                              <span className="font-semibold text-slate-900 dark:text-white">
+                                ${item.monthly.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/mo
+                              </span>
+                              <span className="text-xs text-slate-400 ml-2">
+                                (${Math.round(item.monthly * 12).toLocaleString()}/yr)
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </Card>
+                );
+              })()}
+
               {/* EMI Breakdown */}
               <Card title="Monthly EMI Breakdown" subtitle={selectedProperty.name}>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
@@ -760,6 +845,18 @@ const MortgageAnalyzer: React.FC = () => {
           <div>
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Monthly Payment ($)</label>
             <input type="number" value={newProperty.monthlyPayment} onChange={(e) => setNewProperty({...newProperty, monthlyPayment: e.target.value})} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Annual Property Tax ($/yr)</label>
+            <input type="number" placeholder="e.g. 4800" value={newProperty.propertyTaxAnnual} onChange={(e) => setNewProperty({...newProperty, propertyTaxAnnual: e.target.value})} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Home Insurance ($/mo)</label>
+            <input type="number" placeholder="e.g. 165" value={newProperty.homeInsuranceMonthly} onChange={(e) => setNewProperty({...newProperty, homeInsuranceMonthly: e.target.value})} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Condo / HOA Fee ($/mo)</label>
+            <input type="number" placeholder="0" value={newProperty.hoaMonthly} onChange={(e) => setNewProperty({...newProperty, hoaMonthly: e.target.value})} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none" />
           </div>
           <div>
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Loan Type</label>
