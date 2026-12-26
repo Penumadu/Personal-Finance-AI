@@ -1,6 +1,14 @@
 """
 Personal Finance Assistant - FastAPI Backend
 """
+import os
+import sys
+
+# Ensure backend directory is on sys.path whether invoked from project root (api/index.py) or backend/
+_BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
+if _BACKEND_DIR not in sys.path:
+    sys.path.insert(0, _BACKEND_DIR)
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from routers import mortgage, credit_card, debt, income

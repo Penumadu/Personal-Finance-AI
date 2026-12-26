@@ -1,0 +1,532 @@
+import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import { collection, query, where, onSnapshot, addDoc, deleteDoc, doc, setDoc } from 'firebase/firestore';
+import { db } from '../lib/firebase';
+import { useAuth } from './AuthContext';
+import {
+  SAMPLE_INVESTMENTS,
+  SAMPLE_INCOME,
+  SAMPLE_CREDIT_CARDS,
+  SAMPLE_DEBTS,
+  SAMPLE_MORTGAGES,
+  SAMPLE_TRANSACTIONS,
+  SAMPLE_BUDGETS,
+} from '../lib/sampleData';
+
+export interface InvestmentItem {
+  id: string;
+  name: string;
+  type: 'tfsa' | 'rrsp' | 'non_registered' | 'resp' | 'corp' | 'rental' | 'stocks' | 'bonds' | 'gics' | 'savings';
+  value: string;
+  return_rate: string;
+  ytd_return: string;
+  provider: string;
+  risk_level: 'low' | 'medium' | 'high';
+  last_updated: string;
+}
+
+export interface IncomeItem {
+  id: string;
+  source_type: string;
+  source_name: string;
+  amount: string;
+  frequency: string;
+}
+
+export interface CreditCardItem {
+  id: string;
+  card_name: string;
+  balance: string;
+  apr: string;
+  credit_limit: string;
+}
+
+export interface DebtItem {
+  id: string;
+  name: string;
+  balance: string;
+  interest_rate: string;
+  minimum_payment: string;
+}
+
+export interface MortgageItem {
+  id: string;
+  name: string;
+  address: string;
+  propertyValue: string;
+  currentBalance: string;
+  interestRate: string;
+  monthlyPayment: string;
+  originalAmount: string;
+  startDate: string;
+  termMonths: string;
+  loanType: 'fixed' | 'variable' | 'heloc';
+  renewalDate: string;
+  paymentFrequency: 'monthly' | 'biweekly' | 'accelerated';
+}
+
+export interface TransactionItem {
+  id: string;
+  date: string;
+  description: string;
+  amount: string;
+  category: string;
+}
+
+export interface BudgetLimitItem {
+  category: string;
+  limit: string;
+}
+
+export interface FinancialGoalItem {
+  id: string;
+  name: string;
+  target: string;
+  current: string;
+  color: string;
+  linkedType?: 'savings' | 'investments' | 'custom';
+}
+
+export interface UserPreferences {
+  fullName: string;
+  currency: 'CAD' | 'USD' | 'EUR' | 'GBP';
+  darkMode: boolean;
+  notifications: {
+    rateAlerts: boolean;
+    budgetAlerts: boolean;
+    weeklyDigest: boolean;
+  };
+}
+
+const DEFAULT_PREFS: UserPreferences = {
+  fullName: 'Srini Finance',
+  currency: 'CAD',
+  darkMode: false,
+  notifications: {
+    rateAlerts: true,
+    budgetAlerts: true,
+    weeklyDigest: false,
+  },
+};
+
+const STORAGE_KEYS = {
+  investments: 'guest_investments',
+  income: 'guest_income',
+  creditCards: 'guest_credit_cards',
+  debts: 'guest_debts',
+  mortgages: 'guest_mortgages',
+  transactions: 'guest_transactions',
+  budgets: 'guest_budgets',
+  goals: 'guest_goals',
+  preferences: 'financeai_preferences',
+};
+
+const DEFAULT_GOALS: FinancialGoalItem[] = [
+  { id: 'goal-emergency', name: 'Emergency Fund (6 Months)', target: '30000', current: '15000', color: '#3B82F6', linkedType: 'savings' },
+  { id: 'goal-invest', name: 'Long-Term Investment Portfolio', target: '250000', current: '135000', color: '#10B981', linkedType: 'investments' },
+];
+
+function loadGuestItem<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+interface FinanceContextType {
+  investments: InvestmentItem[];
+  income: IncomeItem[];
+  creditCards: CreditCardItem[];
+  debts: DebtItem[];
+  mortgages: MortgageItem[];
+  transactions: TransactionItem[];
+  budgets: BudgetLimitItem[];
+  goals: FinancialGoalItem[];
+  preferences: UserPreferences;
+  loading: boolean;
+  // CRUD helpers
+  addInvestment: (item: Omit<InvestmentItem, 'id'>) => Promise<void>;
+  removeInvestment: (id: string) => Promise<void>;
+  addIncome: (item: Omit<IncomeItem, 'id'>) => Promise<void>;
+  removeIncome: (id: string) => Promise<void>;
+  addCreditCard: (item: Omit<CreditCardItem, 'id'>) => Promise<void>;
+  removeCreditCard: (id: string) => Promise<void>;
+  addDebt: (item: Omit<DebtItem, 'id'>) => Promise<void>;
+  removeDebt: (id: string) => Promise<void>;
+  addMortgage: (item: Omit<MortgageItem, 'id'>) => Promise<MortgageItem>;
+  removeMortgage: (id: string) => Promise<void>;
+  addTransaction: (item: Omit<TransactionItem, 'id'>) => Promise<void>;
+  addTransactionsBulk: (items: Omit<TransactionItem, 'id'>[]) => Promise<void>;
+  removeTransaction: (id: string) => Promise<void>;
+  updateBudgetLimit: (category: string, limit: string) => Promise<void>;
+  addGoal: (goal: Omit<FinancialGoalItem, 'id'>) => Promise<void>;
+  removeGoal: (id: string) => Promise<void>;
+  updatePreferences: (prefs: Partial<UserPreferences>) => void;
+  resetGuestData: () => void;
+}
+
+const FinanceContext = createContext<FinanceContextType | undefined>(undefined);
+
+export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user } = useAuth();
+  const [loading, setLoading] = useState(true);
+  const [investments, setInvestments] = useState<InvestmentItem[]>([]);
+  const [income, setIncome] = useState<IncomeItem[]>([]);
+  const [creditCards, setCreditCards] = useState<CreditCardItem[]>([]);
+  const [debts, setDebts] = useState<DebtItem[]>([]);
+  const [mortgages, setMortgages] = useState<MortgageItem[]>([]);
+  const [transactions, setTransactions] = useState<TransactionItem[]>([]);
+  const [budgets, setBudgets] = useState<BudgetLimitItem[]>(SAMPLE_BUDGETS);
+  const [goals, setGoals] = useState<FinancialGoalItem[]>(DEFAULT_GOALS);
+  const [preferences, setPreferences] = useState<UserPreferences>(() =>
+    loadGuestItem(STORAGE_KEYS.preferences, DEFAULT_PREFS)
+  );
+
+  // Sync dark mode class on <html>
+  useEffect(() => {
+    const root = document.documentElement;
+    if (preferences.darkMode) {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+  }, [preferences.darkMode]);
+
+  useEffect(() => {
+    if (!user) {
+      setLoading(false);
+      return;
+    }
+
+    if (user.isAnonymous || !db) {
+      setInvestments(loadGuestItem(STORAGE_KEYS.investments, SAMPLE_INVESTMENTS as InvestmentItem[]));
+      setIncome(loadGuestItem(STORAGE_KEYS.income, SAMPLE_INCOME));
+      setCreditCards(loadGuestItem(STORAGE_KEYS.creditCards, SAMPLE_CREDIT_CARDS));
+      setDebts(loadGuestItem(STORAGE_KEYS.debts, SAMPLE_DEBTS));
+      setMortgages(loadGuestItem(STORAGE_KEYS.mortgages, SAMPLE_MORTGAGES as MortgageItem[]));
+      setTransactions(loadGuestItem(STORAGE_KEYS.transactions, SAMPLE_TRANSACTIONS));
+      setBudgets(loadGuestItem(STORAGE_KEYS.budgets, SAMPLE_BUDGETS));
+      setGoals(loadGuestItem(STORAGE_KEYS.goals, DEFAULT_GOALS));
+      setLoading(false);
+      return;
+    }
+
+    const firestore = db;
+    const unsubscribes: (() => void)[] = [];
+
+    const subscribeCol = <T,>(colName: string, setter: React.Dispatch<React.SetStateAction<T[]>>, sortByDate = false) => {
+      const q = query(collection(firestore, colName), where('userId', '==', user.uid));
+      const unsub = onSnapshot(q, (snapshot) => {
+        const docs = snapshot.docs.map((d) => ({ id: d.id, ...d.data() })) as any[];
+        if (sortByDate) {
+          docs.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+        }
+        setter(docs as T[]);
+      });
+      unsubscribes.push(unsub);
+    };
+
+    subscribeCol<InvestmentItem>('investments', setInvestments);
+    subscribeCol<IncomeItem>('income_sources', setIncome);
+    subscribeCol<CreditCardItem>('credit_cards', setCreditCards);
+    subscribeCol<DebtItem>('debts', setDebts);
+    subscribeCol<MortgageItem>('mortgages', setMortgages);
+    subscribeCol<TransactionItem>('transactions', setTransactions, true);
+
+    const unsubBudgets = onSnapshot(doc(firestore, 'budgets', user.uid), (docSnap) => {
+      if (docSnap.exists() && docSnap.data().limits) {
+        setBudgets(docSnap.data().limits);
+      } else {
+        setBudgets(SAMPLE_BUDGETS);
+      }
+    });
+    unsubscribes.push(unsubBudgets);
+
+    const unsubGoals = onSnapshot(doc(firestore, 'goals', user.uid), (docSnap) => {
+      if (docSnap.exists() && docSnap.data().items) {
+        setGoals(docSnap.data().items);
+      } else {
+        setGoals(DEFAULT_GOALS);
+      }
+    });
+    unsubscribes.push(unsubGoals);
+
+    setLoading(false);
+    return () => unsubscribes.forEach((u) => u());
+  }, [user]);
+
+  const isGuest = !user || user.isAnonymous || !db;
+
+  const genId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+  const addInvestment = useCallback(async (item: Omit<InvestmentItem, 'id'>) => {
+    if (isGuest) {
+      setInvestments((prev) => {
+        const next = [...prev, { ...item, id: genId() }];
+        localStorage.setItem(STORAGE_KEYS.investments, JSON.stringify(next));
+        return next;
+      });
+      return;
+    }
+    await addDoc(collection(db!, 'investments'), { ...item, userId: user!.uid, createdAt: new Date().toISOString() });
+  }, [isGuest, user]);
+
+  const removeInvestment = useCallback(async (id: string) => {
+    if (isGuest) {
+      setInvestments((prev) => {
+        const next = prev.filter((i) => i.id !== id);
+        localStorage.setItem(STORAGE_KEYS.investments, JSON.stringify(next));
+        return next;
+      });
+      return;
+    }
+    await deleteDoc(doc(db!, 'investments', id));
+  }, [isGuest]);
+
+  const addIncome = useCallback(async (item: Omit<IncomeItem, 'id'>) => {
+    if (isGuest) {
+      setIncome((prev) => {
+        const next = [...prev, { ...item, id: genId() }];
+        localStorage.setItem(STORAGE_KEYS.income, JSON.stringify(next));
+        return next;
+      });
+      return;
+    }
+    await addDoc(collection(db!, 'income_sources'), { ...item, userId: user!.uid, createdAt: new Date().toISOString() });
+  }, [isGuest, user]);
+
+  const removeIncome = useCallback(async (id: string) => {
+    if (isGuest) {
+      setIncome((prev) => {
+        const next = prev.filter((i) => i.id !== id);
+        localStorage.setItem(STORAGE_KEYS.income, JSON.stringify(next));
+        return next;
+      });
+      return;
+    }
+    await deleteDoc(doc(db!, 'income_sources', id));
+  }, [isGuest]);
+
+  const addCreditCard = useCallback(async (item: Omit<CreditCardItem, 'id'>) => {
+    if (isGuest) {
+      setCreditCards((prev) => {
+        const next = [...prev, { ...item, id: genId() }];
+        localStorage.setItem(STORAGE_KEYS.creditCards, JSON.stringify(next));
+        return next;
+      });
+      return;
+    }
+    await addDoc(collection(db!, 'credit_cards'), { ...item, userId: user!.uid, createdAt: new Date().toISOString() });
+  }, [isGuest, user]);
+
+  const removeCreditCard = useCallback(async (id: string) => {
+    if (isGuest) {
+      setCreditCards((prev) => {
+        const next = prev.filter((i) => i.id !== id);
+        localStorage.setItem(STORAGE_KEYS.creditCards, JSON.stringify(next));
+        return next;
+      });
+      return;
+    }
+    await deleteDoc(doc(db!, 'credit_cards', id));
+  }, [isGuest]);
+
+  const addDebt = useCallback(async (item: Omit<DebtItem, 'id'>) => {
+    if (isGuest) {
+      setDebts((prev) => {
+        const next = [...prev, { ...item, id: genId() }];
+        localStorage.setItem(STORAGE_KEYS.debts, JSON.stringify(next));
+        return next;
+      });
+      return;
+    }
+    await addDoc(collection(db!, 'debts'), { ...item, userId: user!.uid, createdAt: new Date().toISOString() });
+  }, [isGuest, user]);
+
+  const removeDebt = useCallback(async (id: string) => {
+    if (isGuest) {
+      setDebts((prev) => {
+        const next = prev.filter((i) => i.id !== id);
+        localStorage.setItem(STORAGE_KEYS.debts, JSON.stringify(next));
+        return next;
+      });
+      return;
+    }
+    await deleteDoc(doc(db!, 'debts', id));
+  }, [isGuest]);
+
+  const addMortgage = useCallback(async (item: Omit<MortgageItem, 'id'>): Promise<MortgageItem> => {
+    if (isGuest) {
+      const created: MortgageItem = { ...item, id: genId() };
+      setMortgages((prev) => {
+        const next = [...prev, created];
+        localStorage.setItem(STORAGE_KEYS.mortgages, JSON.stringify(next));
+        return next;
+      });
+      return created;
+    }
+    const ref = await addDoc(collection(db!, 'mortgages'), { ...item, userId: user!.uid, createdAt: new Date().toISOString() });
+    return { ...item, id: ref.id };
+  }, [isGuest, user]);
+
+  const removeMortgage = useCallback(async (id: string) => {
+    if (isGuest) {
+      setMortgages((prev) => {
+        const next = prev.filter((i) => i.id !== id);
+        localStorage.setItem(STORAGE_KEYS.mortgages, JSON.stringify(next));
+        return next;
+      });
+      return;
+    }
+    await deleteDoc(doc(db!, 'mortgages', id));
+  }, [isGuest]);
+
+  const addTransaction = useCallback(async (item: Omit<TransactionItem, 'id'>) => {
+    if (isGuest) {
+      setTransactions((prev) => {
+        const next = [{ ...item, id: genId() }, ...prev];
+        localStorage.setItem(STORAGE_KEYS.transactions, JSON.stringify(next));
+        return next;
+      });
+      return;
+    }
+    await addDoc(collection(db!, 'transactions'), { ...item, userId: user!.uid, createdAt: new Date().toISOString() });
+  }, [isGuest, user]);
+
+  const addTransactionsBulk = useCallback(async (items: Omit<TransactionItem, 'id'>[]) => {
+    if (isGuest) {
+      setTransactions((prev) => {
+        const created = items.map((item) => ({ ...item, id: genId() }));
+        const next = [...created, ...prev];
+        localStorage.setItem(STORAGE_KEYS.transactions, JSON.stringify(next));
+        return next;
+      });
+      return;
+    }
+    await Promise.all(
+      items.map((tx) =>
+        addDoc(collection(db!, 'transactions'), {
+          ...tx,
+          amount: tx.amount.toString(),
+          userId: user!.uid,
+          createdAt: new Date().toISOString(),
+        })
+      )
+    );
+  }, [isGuest, user]);
+
+  const removeTransaction = useCallback(async (id: string) => {
+    if (isGuest) {
+      setTransactions((prev) => {
+        const next = prev.filter((i) => i.id !== id);
+        localStorage.setItem(STORAGE_KEYS.transactions, JSON.stringify(next));
+        return next;
+      });
+      return;
+    }
+    await deleteDoc(doc(db!, 'transactions', id));
+  }, [isGuest]);
+
+  const updateBudgetLimit = useCallback(async (category: string, limit: string) => {
+    const next = budgets.map((b) => (b.category === category ? { ...b, limit } : b));
+    setBudgets(next);
+    if (isGuest) {
+      localStorage.setItem(STORAGE_KEYS.budgets, JSON.stringify(next));
+    } else {
+      await setDoc(doc(db!, 'budgets', user!.uid), { limits: next }, { merge: true });
+    }
+  }, [budgets, isGuest, user]);
+
+  const addGoal = useCallback(async (goal: Omit<FinancialGoalItem, 'id'>) => {
+    const next = [...goals, { ...goal, id: genId() }];
+    setGoals(next);
+    if (isGuest) {
+      localStorage.setItem(STORAGE_KEYS.goals, JSON.stringify(next));
+    } else {
+      await setDoc(doc(db!, 'goals', user!.uid), { items: next }, { merge: true });
+    }
+  }, [goals, isGuest, user]);
+
+  const removeGoal = useCallback(async (id: string) => {
+    const next = goals.filter((g) => g.id !== id);
+    setGoals(next);
+    if (isGuest) {
+      localStorage.setItem(STORAGE_KEYS.goals, JSON.stringify(next));
+    } else {
+      await setDoc(doc(db!, 'goals', user!.uid), { items: next }, { merge: true });
+    }
+  }, [goals, isGuest, user]);
+
+  const updatePreferences = useCallback((partial: Partial<UserPreferences>) => {
+    setPreferences((prev) => {
+      const next = {
+        ...prev,
+        ...partial,
+        notifications: {
+          ...prev.notifications,
+          ...(partial.notifications || {}),
+        },
+      };
+      localStorage.setItem(STORAGE_KEYS.preferences, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  const resetGuestData = useCallback(() => {
+    Object.values(STORAGE_KEYS).forEach((k) => {
+      if (k !== STORAGE_KEYS.preferences) localStorage.removeItem(k);
+    });
+    setInvestments(SAMPLE_INVESTMENTS as InvestmentItem[]);
+    setIncome(SAMPLE_INCOME);
+    setCreditCards(SAMPLE_CREDIT_CARDS);
+    setDebts(SAMPLE_DEBTS);
+    setMortgages(SAMPLE_MORTGAGES as MortgageItem[]);
+    setTransactions(SAMPLE_TRANSACTIONS);
+    setBudgets(SAMPLE_BUDGETS);
+    setGoals(DEFAULT_GOALS);
+  }, []);
+
+  return (
+    <FinanceContext.Provider
+      value={{
+        investments,
+        income,
+        creditCards,
+        debts,
+        mortgages,
+        transactions,
+        budgets,
+        goals,
+        preferences,
+        loading,
+        addInvestment,
+        removeInvestment,
+        addIncome,
+        removeIncome,
+        addCreditCard,
+        removeCreditCard,
+        addDebt,
+        removeDebt,
+        addMortgage,
+        removeMortgage,
+        addTransaction,
+        addTransactionsBulk,
+        removeTransaction,
+        updateBudgetLimit,
+        addGoal,
+        removeGoal,
+        updatePreferences,
+        resetGuestData,
+      }}
+    >
+      {children}
+    </FinanceContext.Provider>
+  );
+};
+
+export const useFinance = () => {
+  const ctx = useContext(FinanceContext);
+  if (!ctx) throw new Error('useFinance must be used within a FinanceProvider');
+  return ctx;
+};

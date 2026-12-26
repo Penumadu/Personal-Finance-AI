@@ -1,54 +1,13 @@
-import React, { useState, useEffect } from 'react';
-import { PieChart, Pie, Cell, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts';
-import { TrendingUp, TrendingDown, DollarSign, Plus, Trash2, Building2, Briefcase, Wallet, PiggyBank, Landmark, Target, PieChart as PieChartIcon, ArrowUpRight, ArrowDownRight, Shield, Calendar, X } from 'lucide-react';
+import React, { useState } from 'react';
+import { PieChart, Pie, Cell, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, AreaChart, Area } from 'recharts';
+import { TrendingUp, DollarSign, Plus, Trash2, Building2, Briefcase, Wallet, PiggyBank, Target, PieChart as PieChartIcon, ArrowUpRight, ArrowDownRight, Shield, Calendar } from 'lucide-react';
 import Card from './ui/Card';
-import { db } from '../lib/firebase';
-import { collection, addDoc, query, where, onSnapshot, deleteDoc, doc } from 'firebase/firestore';
-import { useAuth } from '../context/AuthContext';
-import { SAMPLE_INVESTMENTS } from '../lib/sampleData';
+import { useFinance, InvestmentItem } from '../context/FinanceContext';
 
-interface Investment {
-  id: string;
-  name: string;
-  type: 'tfsa' | 'rrsp' | 'non_registered' | 'resp' | 'corp' | 'rental' | 'stocks' | 'bonds' | 'gics' | 'savings';
-  value: string;
-  return_rate: string;
-  ytd_return: string;
-  provider: string;
-  risk_level: 'low' | 'medium' | 'high';
-  last_updated: string;
-}
+type Investment = InvestmentItem;
 
 const InvestmentsTracker: React.FC = () => {
-  const { user } = useAuth();
-  const [investments, setInvestments] = useState<Investment[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    if (!user) return;
-
-    if (user.isAnonymous) {
-      setInvestments(SAMPLE_INVESTMENTS);
-      setLoading(false);
-      return;
-    }
-
-    const q = query(
-      collection(db, 'investments'),
-      where('userId', '==', user.uid)
-    );
-
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const investmentData = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      })) as any[];
-      setInvestments(investmentData);
-      setLoading(false);
-    });
-
-    return unsubscribe;
-  }, [user]);
+  const { investments, addInvestment, removeInvestment } = useFinance();
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [newInvestment, setNewInvestment] = useState<Partial<Investment>>({
@@ -61,7 +20,9 @@ const InvestmentsTracker: React.FC = () => {
     risk_level: 'medium',
     last_updated: new Date().toISOString().split('T')[0]
   });
-  const [activeTab, setActiveTab] = useState<'overview' | 'breakdown' | 'performance'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'breakdown' | 'performance' | 'projection'>('overview');
+  const [monthlyContribution, setMonthlyContribution] = useState(1000);
+  const [horizonYears, setHorizonYears] = useState(20);
 
   const getTypeColor = (type: string) => {
     const colors: Record<string, string> = {
@@ -111,9 +72,11 @@ const InvestmentsTracker: React.FC = () => {
     return names[type] || type;
   };
 
-  const totalValue = investments.reduce((sum, inv) => sum + parseFloat(inv.value), 0);
-  const weightedReturn = investments.reduce((sum, inv) => sum + parseFloat(inv.return_rate) * parseFloat(inv.value), 0) / totalValue;
-  const totalYTD = investments.reduce((sum, inv) => sum + (parseFloat(inv.value) * parseFloat(inv.ytd_return) / 100), 0);
+  const totalValue = investments.reduce((sum, inv) => sum + (parseFloat(inv.value) || 0), 0);
+  const weightedReturn = totalValue > 0
+    ? investments.reduce((sum, inv) => sum + (parseFloat(inv.return_rate) || 0) * (parseFloat(inv.value) || 0), 0) / totalValue
+    : 0;
+  const totalYTD = investments.reduce((sum, inv) => sum + ((parseFloat(inv.value) || 0) * (parseFloat(inv.ytd_return) || 0) / 100), 0);
 
   const getAllocationData = () => {
     const grouped = investments.reduce((acc, inv) => {
@@ -121,7 +84,7 @@ const InvestmentsTracker: React.FC = () => {
       if (!acc[type]) {
         acc[type] = { name: type, value: 0, color: getTypeColor(inv.type) };
       }
-      acc[type].value += parseFloat(inv.value);
+      acc[type].value += parseFloat(inv.value) || 0;
       return acc;
     }, {} as Record<string, { name: string; value: number; color: string }>);
     
@@ -129,52 +92,40 @@ const InvestmentsTracker: React.FC = () => {
   };
 
   const getPerformanceData = () => {
-    return investments
+    return [...investments]
       .sort((a, b) => parseFloat(b.ytd_return) - parseFloat(a.ytd_return))
       .slice(0, 8)
       .map(inv => ({
         name: inv.name.length > 20 ? inv.name.substring(0, 20) + '...' : inv.name,
-        return: parseFloat(inv.ytd_return),
-        value: parseFloat(inv.value),
+        return: parseFloat(inv.ytd_return) || 0,
+        value: parseFloat(inv.value) || 0,
         color: getTypeColor(inv.type)
       }));
   };
 
   const getRiskBreakdown = () => {
-    const low = investments.filter(i => i.risk_level === 'low').reduce((sum, i) => sum + parseFloat(i.value), 0);
-    const medium = investments.filter(i => i.risk_level === 'medium').reduce((sum, i) => sum + parseFloat(i.value), 0);
-    const high = investments.filter(i => i.risk_level === 'high').reduce((sum, i) => sum + parseFloat(i.value), 0);
+    const low = investments.filter(i => i.risk_level === 'low').reduce((sum, i) => sum + (parseFloat(i.value) || 0), 0);
+    const medium = investments.filter(i => i.risk_level === 'medium').reduce((sum, i) => sum + (parseFloat(i.value) || 0), 0);
+    const high = investments.filter(i => i.risk_level === 'high').reduce((sum, i) => sum + (parseFloat(i.value) || 0), 0);
     return [
       { name: 'Low Risk', value: low, color: '#10B981' },
       { name: 'Medium Risk', value: medium, color: '#F59E0B' },
       { name: 'High Risk', value: high, color: '#EF4444' }
-    ];
+    ].filter(r => r.value > 0);
   };
 
   const handleAddInvestment = async () => {
-    if (!newInvestment.name || !newInvestment.value || !user) return;
-    
-    if (user.isAnonymous) {
-      const id = Math.random().toString(36).substring(7);
-      const investment: Investment = {
-        ...(newInvestment as Investment),
-        id,
-        last_updated: new Date().toISOString().split('T')[0]
-      };
-      setInvestments([...investments, investment]);
-      setShowAddModal(false);
-      setNewInvestment({
-        name: '', type: 'tfsa', value: '', return_rate: '', ytd_return: '',
-        provider: '', risk_level: 'medium', last_updated: new Date().toISOString().split('T')[0]
-      });
-      return;
-    }
-
+    if (!newInvestment.name || !newInvestment.value) return;
     try {
-      await addDoc(collection(db, 'investments'), {
-        ...newInvestment,
-        userId: user.uid,
-        createdAt: new Date().toISOString()
+      await addInvestment({
+        name: newInvestment.name,
+        type: (newInvestment.type || 'tfsa') as Investment['type'],
+        value: newInvestment.value || '0',
+        return_rate: newInvestment.return_rate || '0',
+        ytd_return: newInvestment.ytd_return || '0',
+        provider: newInvestment.provider || 'Self-Directed',
+        risk_level: (newInvestment.risk_level || 'medium') as Investment['risk_level'],
+        last_updated: new Date().toISOString().split('T')[0],
       });
       setShowAddModal(false);
       setNewInvestment({
@@ -183,20 +134,14 @@ const InvestmentsTracker: React.FC = () => {
       });
     } catch (error) {
       console.error("Error adding investment: ", error);
-      alert("Failed to add investment. " + (user.isAnonymous ? "Guest mode issue." : "Check permissions."));
+      alert("Failed to add investment.");
     }
   };
 
   const deleteInvestment = async (id: string) => {
     if (!confirm('Are you sure you want to delete this investment?')) return;
-    
-    if (user?.isAnonymous) {
-      setInvestments(investments.filter(i => i.id !== id));
-      return;
-    }
-
     try {
-      await deleteDoc(doc(db, 'investments', id));
+      await removeInvestment(id);
     } catch (error) {
       console.error("Error removing investment: ", error);
     }
@@ -259,6 +204,9 @@ const InvestmentsTracker: React.FC = () => {
         </button>
         <button onClick={() => setActiveTab('performance')} className={`px-3 sm:px-4 py-2 rounded-lg text-sm sm:text-base font-medium transition-colors ${activeTab === 'performance' ? 'bg-green-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}>
           Performance
+        </button>
+        <button onClick={() => setActiveTab('projection')} className={`px-3 sm:px-4 py-2 rounded-lg text-sm sm:text-base font-medium transition-colors ${activeTab === 'projection' ? 'bg-green-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}>
+          Growth Projection
         </button>
       </div>
 
@@ -411,11 +359,10 @@ const InvestmentsTracker: React.FC = () => {
           {/* Top Performers */}
           <Card title="Top Performers">
             <div className="space-y-3">
-              {investments
+              {[...investments]
                 .sort((a, b) => parseFloat(b.ytd_return) - parseFloat(a.ytd_return))
                 .slice(0, 5)
                 .map((inv, idx) => {
-                  const Icon = getTypeIcon(inv.type);
                   return (
                     <div key={inv.id} className="flex items-center justify-between p-3 bg-green-50 rounded-lg">
                       <div className="flex items-center gap-3">
@@ -438,6 +385,76 @@ const InvestmentsTracker: React.FC = () => {
           </Card>
         </div>
       )}
+
+      {activeTab === 'projection' && (() => {
+        const rate = (weightedReturn || 7) / 100;
+        const projData = [];
+        let balance = totalValue;
+        let contributed = totalValue;
+        for (let yr = 0; yr <= horizonYears; yr++) {
+          projData.push({
+            year: `Yr ${yr}`,
+            total: Math.round(balance),
+            contributed: Math.round(contributed),
+          });
+          for (let m = 0; m < 12; m++) {
+            balance = balance * (1 + rate / 12) + monthlyContribution;
+            contributed += monthlyContribution;
+          }
+        }
+        const finalBalance = projData[projData.length - 1]?.total || 0;
+        const totalContrib = projData[projData.length - 1]?.contributed || 0;
+        const totalGrowth = Math.max(0, finalBalance - totalContrib);
+
+        return (
+          <div className="space-y-6">
+            <Card title="Compound Growth & Retirement Projection" subtitle={`Projected at your portfolio's weighted return (${(weightedReturn || 7).toFixed(2)}%/yr)`}>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+                <div>
+                  <div className="flex justify-between text-sm mb-1">
+                    <span className="font-medium text-gray-700">Monthly Contribution</span>
+                    <span className="font-bold text-green-600">${monthlyContribution.toLocaleString()}/mo</span>
+                  </div>
+                  <input type="range" min={0} max={5000} step={100} value={monthlyContribution} onChange={(e) => setMonthlyContribution(Number(e.target.value))} className="w-full accent-green-600" />
+                </div>
+                <div>
+                  <div className="flex justify-between text-sm mb-1">
+                    <span className="font-medium text-gray-700">Time Horizon</span>
+                    <span className="font-bold text-blue-600">{horizonYears} years</span>
+                  </div>
+                  <input type="range" min={5} max={35} step={1} value={horizonYears} onChange={(e) => setHorizonYears(Number(e.target.value))} className="w-full accent-blue-600" />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
+                <div className="p-4 bg-green-50 rounded-xl text-center">
+                  <p className="text-xs text-green-600 font-medium uppercase">Projected Value ({horizonYears}Y)</p>
+                  <p className="text-2xl font-bold text-green-900 mt-1">${finalBalance.toLocaleString()}</p>
+                </div>
+                <div className="p-4 bg-blue-50 rounded-xl text-center">
+                  <p className="text-xs text-blue-600 font-medium uppercase">Total Contributed</p>
+                  <p className="text-2xl font-bold text-blue-900 mt-1">${totalContrib.toLocaleString()}</p>
+                </div>
+                <div className="p-4 bg-purple-50 rounded-xl text-center">
+                  <p className="text-xs text-purple-600 font-medium uppercase">Compound Growth</p>
+                  <p className="text-2xl font-bold text-purple-900 mt-1">${totalGrowth.toLocaleString()}</p>
+                </div>
+              </div>
+              <div className="h-72">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={projData}>
+                    <CartesianGrid strokeDasharray="3 3" />
+                    <XAxis dataKey="year" fontSize={11} />
+                    <YAxis fontSize={11} tickFormatter={(v) => `$${Math.round(v / 1000)}k`} />
+                    <Tooltip formatter={(value) => `$${Number(value).toLocaleString()}`} />
+                    <Area type="monotone" dataKey="total" stroke="#10B981" fill="#10B98130" strokeWidth={2} name="Projected Portfolio" />
+                    <Area type="monotone" dataKey="contributed" stroke="#3B82F6" fill="#3B82F620" strokeWidth={2} name="Principal Contributed" />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            </Card>
+          </div>
+        );
+      })()}
 
       {/* Canadian Investment Tips */}
       <Card title="Canadian Investment Insights" className="bg-gradient-to-br from-green-50 to-teal-50">

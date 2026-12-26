@@ -1,66 +1,25 @@
 import React, { useState, useEffect } from 'react';
 import { XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar, AreaChart, Area, Legend } from 'recharts';
-import { TrendingUp, ArrowUpRight, AlertCircle, DollarSign, Percent, Home, Calculator, Save, Clock, ChevronRight, Building2, TrendingDown, Globe, Info, Leaf, BarChart3, X } from 'lucide-react';
+import { DollarSign, Home, Building2, TrendingDown, Globe, Info, Leaf, BarChart3, X } from 'lucide-react';
 import Card from './ui/Card';
-import { db } from '../lib/firebase';
-import { collection, addDoc, query, where, onSnapshot, deleteDoc, doc } from 'firebase/firestore';
-import { useAuth } from '../context/AuthContext';
-import { SAMPLE_MORTGAGES } from '../lib/sampleData';
+import { useFinance, MortgageItem } from '../context/FinanceContext';
+import { getEffectiveMonthlyRate, calculateMortgagePayment } from '../lib/financeMath';
 
-interface Property {
-  id: string;
-  name: string;
-  address: string;
-  propertyValue: string;
-  currentBalance: string;
-  interestRate: string;
-  monthlyPayment: string;
-  originalAmount: string;
-  startDate: string;
-  termMonths: string;
-  loanType: 'fixed' | 'variable' | 'heloc';
-  renewalDate: string;
-  paymentFrequency: 'monthly' | 'biweekly' | 'accelerated';
-}
+type Property = MortgageItem;
 
 const MortgageAnalyzer: React.FC = () => {
-  const { user } = useAuth();
-  const [properties, setProperties] = useState<Property[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { mortgages: properties, addMortgage, removeMortgage } = useFinance();
+  const [selectedProperty, setSelectedProperty] = useState<Property | null>(properties[0] || null);
+  const [extraMonthly, setExtraMonthly] = useState<number>(250);
+  const [annualLumpSum, setAnnualLumpSum] = useState<number>(2000);
 
   useEffect(() => {
-    if (!user) return;
-
-    if (user.isAnonymous) {
-      setProperties(SAMPLE_MORTGAGES);
-      setLoading(false);
-      if (SAMPLE_MORTGAGES.length > 0 && !selectedProperty) {
-        setSelectedProperty(SAMPLE_MORTGAGES[0]);
-      }
-      return;
+    if (properties.length > 0 && (!selectedProperty || !properties.some((p) => p.id === selectedProperty.id))) {
+      setSelectedProperty(properties[0]);
+    } else if (properties.length === 0) {
+      setSelectedProperty(null);
     }
-
-    const q = query(
-      collection(db, 'mortgages'),
-      where('userId', '==', user.uid)
-    );
-
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const propertyData = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      })) as Property[];
-      setProperties(propertyData);
-      setLoading(false);
-      if (propertyData.length > 0 && !selectedProperty) {
-        setSelectedProperty(propertyData[0]);
-      }
-    });
-
-    return unsubscribe;
-  }, [user]);
-
-  const [selectedProperty, setSelectedProperty] = useState<Property | null>(properties[0]);
+  }, [properties, selectedProperty]);
   const [activeTab, setActiveTab] = useState<'overview' | 'analysis' | 'forecast'>('overview');
   const [showAddProperty, setShowAddProperty] = useState(false);
   const [newProperty, setNewProperty] = useState<Partial<Property>>({
@@ -94,21 +53,20 @@ const MortgageAnalyzer: React.FC = () => {
     { topic: 'Housing Market', impact: 'Moderate', note: 'Cooling market may push lenders to offer better deals' }
   ];
 
-  const calculateEMI = (principal: number, rate: number, months: number) => {
-    const monthlyRate = rate / 100 / 12;
-    return (principal * monthlyRate * Math.pow(1 + monthlyRate, months)) / (Math.pow(1 + monthlyRate, months) - 1);
+  const calculateEMI = (principal: number, rate: number, months: number, loanType: Property['loanType'] = 'fixed') => {
+    return calculateMortgagePayment(principal, rate, months, loanType);
   };
 
   const getAmortizationData = (property: Property) => {
     const data = [];
-    let balance = parseFloat(property.currentBalance);
-    const monthlyRate = parseFloat(property.interestRate) / 100 / 12;
-    const payment = parseFloat(property.monthlyPayment);
-    const totalMonths = parseInt(property.termMonths);
+    let balance = parseFloat(property.currentBalance) || 0;
+    const monthlyRate = getEffectiveMonthlyRate(parseFloat(property.interestRate) || 0, property.loanType);
+    const payment = parseFloat(property.monthlyPayment) || 0;
+    const totalMonths = parseInt(property.termMonths) || 300;
     
     for (let i = 0; i <= Math.min(60, totalMonths); i += 6) {
       if (i === 0) {
-        data.push({ month: 'Start', principal: parseFloat(property.currentBalance), interest: 0, balance: parseFloat(property.currentBalance) });
+        data.push({ month: 'Start', principal: Math.round(balance), interest: 0, balance: Math.round(balance) });
         continue;
       }
       
@@ -116,38 +74,70 @@ const MortgageAnalyzer: React.FC = () => {
       let yearlyInterest = 0;
       
       for (let m = 0; m < 6; m++) {
+        if (balance <= 0) break;
         const interest = balance * monthlyRate;
-        const principalPaid = payment - interest;
+        const actualPayment = Math.min(payment, balance + interest);
+        const principalPaid = Math.max(0, actualPayment - interest);
         yearlyInterest += interest;
         yearlyPrincipal += principalPaid;
-        balance -= principalPaid;
-        if (balance < 0) balance = 0;
+        balance = Math.max(0, balance - principalPaid);
       }
       
       data.push({
         month: `Month ${i}`,
         principal: Math.round(yearlyPrincipal),
         interest: Math.round(yearlyInterest),
-        balance: Math.round(Math.max(0, balance))
+        balance: Math.round(balance)
       });
     }
     return data;
   };
 
   const getEMIBreakdown = (property: Property) => {
-    const principal = parseFloat(property.currentBalance);
-    const rate = parseFloat(property.interestRate);
-    const monthlyRate = rate / 100 / 12;
-    const emi = calculateEMI(principal, rate, parseInt(property.termMonths));
+    const principal = parseFloat(property.currentBalance) || 0;
+    const rate = parseFloat(property.interestRate) || 0;
+    const monthlyRate = getEffectiveMonthlyRate(rate, property.loanType);
+    const termMonths = parseInt(property.termMonths) || 300;
+    const emi = calculateEMI(principal, rate, termMonths, property.loanType);
     const firstMonthInterest = principal * monthlyRate;
-    const firstMonthPrincipal = emi - firstMonthInterest;
+    const firstMonthPrincipal = Math.max(0, emi - firstMonthInterest);
     
     return {
       emi: emi.toFixed(2),
       principal: firstMonthPrincipal.toFixed(2),
       interest: firstMonthInterest.toFixed(2),
-      totalInterest: (emi * parseInt(property.termMonths) - principal).toFixed(2),
-      totalPayment: (emi * parseInt(property.termMonths)).toFixed(2)
+      totalInterest: Math.max(0, emi * termMonths - principal).toFixed(2),
+      totalPayment: (emi * termMonths).toFixed(2)
+    };
+  };
+
+  const simulatePrepayment = (property: Property, extraMo: number, lumpSumYr: number) => {
+    const startBal = parseFloat(property.currentBalance) || 0;
+    const monthlyRate = getEffectiveMonthlyRate(parseFloat(property.interestRate) || 0, property.loanType);
+    const basePayment = parseFloat(property.monthlyPayment) || calculateEMI(startBal, parseFloat(property.interestRate) || 0, parseInt(property.termMonths) || 300, property.loanType);
+
+    const runSim = (extra: number, lump: number) => {
+      let bal = startBal;
+      let months = 0;
+      let interestPaid = 0;
+      while (bal > 0.01 && months < 480) {
+        months++;
+        const interest = bal * monthlyRate;
+        interestPaid += interest;
+        let pay = basePayment + extra + (months % 12 === 0 ? lump : 0);
+        pay = Math.min(pay, bal + interest);
+        bal = Math.max(0, bal + interest - pay);
+      }
+      return { months, interestPaid: Math.round(interestPaid) };
+    };
+
+    const baseline = runSim(0, 0);
+    const accelerated = runSim(extraMo, lumpSumYr);
+    return {
+      baselineMonths: baseline.months,
+      acceleratedMonths: accelerated.months,
+      monthsSaved: Math.max(0, baseline.months - accelerated.months),
+      interestSaved: Math.max(0, baseline.interestPaid - accelerated.interestPaid),
     };
   };
 
@@ -214,7 +204,6 @@ const MortgageAnalyzer: React.FC = () => {
 
     // 2. Accelerated Payments
     if (property.paymentFrequency === 'monthly') {
-      const acceleratedBiWeekly = parseFloat(property.monthlyPayment) / 2;
       recommendations.push({
         type: 'accelerate',
         title: 'Switch to Accelerated Bi-Weekly',
@@ -261,35 +250,27 @@ const MortgageAnalyzer: React.FC = () => {
   };
 
   const handleAddProperty = async () => {
-    if (!newProperty.name || !newProperty.currentBalance || !user) return;
-    
-    if (user.isAnonymous) {
-      const id = Math.random().toString(36).substring(7);
-      const property: Property = {
-        ...(newProperty as Property),
-        id,
-        renewalDate: newProperty.renewalDate || new Date().toISOString()
-      };
-      const updatedProperties = [...properties, property];
-      setProperties(updatedProperties);
-      setSelectedProperty(property);
-      setShowAddProperty(false);
-      setNewProperty({
-        name: '', address: '', propertyValue: '', currentBalance: '',
-        interestRate: '', monthlyPayment: '', originalAmount: '',
-        startDate: '', termMonths: '300', loanType: 'fixed',
-        renewalDate: '', paymentFrequency: 'monthly'
-      });
-      return;
-    }
+    if (!newProperty.name || !newProperty.currentBalance) return;
+    const today = new Date().toISOString().split('T')[0];
+    const defaultRenewal = new Date(Date.now() + 365 * 5 * 86400000).toISOString().split('T')[0];
+    const payload: Omit<Property, 'id'> = {
+      name: newProperty.name,
+      address: newProperty.address || 'Address not specified',
+      propertyValue: newProperty.propertyValue || newProperty.currentBalance,
+      currentBalance: newProperty.currentBalance,
+      interestRate: newProperty.interestRate || '5.0',
+      monthlyPayment: newProperty.monthlyPayment || '2500',
+      originalAmount: newProperty.originalAmount || newProperty.currentBalance,
+      startDate: newProperty.startDate || today,
+      termMonths: newProperty.termMonths || '300',
+      loanType: newProperty.loanType || 'fixed',
+      renewalDate: newProperty.renewalDate || defaultRenewal,
+      paymentFrequency: newProperty.paymentFrequency || 'monthly',
+    };
 
     try {
-      await addDoc(collection(db, 'mortgages'), {
-        ...newProperty,
-        userId: user.uid,
-        createdAt: new Date().toISOString()
-      });
-      
+      const created = await addMortgage(payload);
+      setSelectedProperty(created);
       setShowAddProperty(false);
       setNewProperty({
         name: '', address: '', propertyValue: '', currentBalance: '',
@@ -299,37 +280,26 @@ const MortgageAnalyzer: React.FC = () => {
       });
     } catch (error) {
       console.error("Error adding property: ", error);
-      alert("Failed to add property. " + (user.isAnonymous ? "Guest mode issue." : "Check permissions."));
+      alert("Failed to add property.");
     }
   };
 
   const removeProperty = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     if (!confirm('Are you sure you want to delete this property?')) return;
-    
-    if (user?.isAnonymous) {
-      const updatedProperties = properties.filter(p => p.id !== id);
-      setProperties(updatedProperties);
-      if (selectedProperty?.id === id) {
-        setSelectedProperty(updatedProperties[0] || null);
-      }
-      return;
-    }
-
     try {
-      await deleteDoc(doc(db, 'mortgages', id));
-      if (selectedProperty?.id === id) {
-        setSelectedProperty(properties.find(p => p.id !== id) || null);
-      }
+      await removeMortgage(id);
     } catch (error) {
       console.error("Error removing property: ", error);
     }
   };
 
-  const totalPortfolioValue = properties.reduce((sum, p) => sum + parseFloat(p.propertyValue), 0);
-  const totalMortgageBalance = properties.reduce((sum, p) => sum + parseFloat(p.currentBalance), 0);
+  const totalPortfolioValue = properties.reduce((sum, p) => sum + (parseFloat(p.propertyValue) || 0), 0);
+  const totalMortgageBalance = properties.reduce((sum, p) => sum + (parseFloat(p.currentBalance) || 0), 0);
   const totalEquity = totalPortfolioValue - totalMortgageBalance;
-  const weightedAvgRate = properties.reduce((sum, p) => sum + parseFloat(p.interestRate) * parseFloat(p.currentBalance), 0) / totalMortgageBalance;
+  const weightedAvgRate = totalMortgageBalance > 0
+    ? properties.reduce((sum, p) => sum + (parseFloat(p.interestRate) || 0) * (parseFloat(p.currentBalance) || 0), 0) / totalMortgageBalance
+    : 0;
 
   const emiBreakdown = selectedProperty ? getEMIBreakdown(selectedProperty) : null;
 
@@ -408,7 +378,7 @@ const MortgageAnalyzer: React.FC = () => {
                 <div
                   key={property.id}
                   onClick={() => setSelectedProperty(property)}
-                  className={`p-4 rounded-lg border cursor-pointer transition-all ${
+                  className={`relative group p-4 rounded-lg border cursor-pointer transition-all ${
                     selectedProperty?.id === property.id
                       ? 'border-blue-500 bg-blue-50'
                       : 'border-gray-200 hover:border-gray-300'
@@ -608,6 +578,65 @@ const MortgageAnalyzer: React.FC = () => {
                   </div>
                 </div>
               </Card>
+
+              {/* Prepayment & Extra Payment Simulator */}
+              {(() => {
+                const sim = simulatePrepayment(selectedProperty, extraMonthly, annualLumpSum);
+                return (
+                  <Card title="Prepayment & Lump-Sum Simulator" subtitle="Canadian semi-annual fixed compounding applied">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-5">
+                      <div>
+                        <div className="flex justify-between text-sm mb-1">
+                          <span className="font-medium text-gray-700">Extra Monthly Payment</span>
+                          <span className="font-bold text-blue-600">${extraMonthly}/mo</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={2000}
+                          step={50}
+                          value={extraMonthly}
+                          onChange={(e) => setExtraMonthly(Number(e.target.value))}
+                          className="w-full accent-blue-600"
+                        />
+                      </div>
+                      <div>
+                        <div className="flex justify-between text-sm mb-1">
+                          <span className="font-medium text-gray-700">Annual Lump-Sum</span>
+                          <span className="font-bold text-emerald-600">${annualLumpSum.toLocaleString()}/yr</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={25000}
+                          step={500}
+                          value={annualLumpSum}
+                          onChange={(e) => setAnnualLumpSum(Number(e.target.value))}
+                          className="w-full accent-emerald-600"
+                        />
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                      <div className="p-3 bg-gray-50 rounded-lg text-center">
+                        <p className="text-xs text-gray-500">Current Payoff</p>
+                        <p className="text-lg font-bold text-gray-900">{(sim.baselineMonths / 12).toFixed(1)} yrs</p>
+                      </div>
+                      <div className="p-3 bg-blue-50 rounded-lg text-center">
+                        <p className="text-xs text-blue-600">New Payoff</p>
+                        <p className="text-lg font-bold text-blue-900">{(sim.acceleratedMonths / 12).toFixed(1)} yrs</p>
+                      </div>
+                      <div className="p-3 bg-emerald-50 rounded-lg text-center">
+                        <p className="text-xs text-emerald-600">Time Saved</p>
+                        <p className="text-lg font-bold text-emerald-900">{(sim.monthsSaved / 12).toFixed(1)} yrs</p>
+                      </div>
+                      <div className="p-3 bg-purple-50 rounded-lg text-center">
+                        <p className="text-xs text-purple-600">Interest Saved</p>
+                        <p className="text-lg font-bold text-purple-900">${sim.interestSaved.toLocaleString()}</p>
+                      </div>
+                    </div>
+                  </Card>
+                );
+              })()}
             </>
           )}
 

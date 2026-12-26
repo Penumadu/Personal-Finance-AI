@@ -1,6 +1,26 @@
-import React from 'react';
-import { Home, CreditCard, DollarSign, TrendingUp, Target, Settings, PieChart, X, User, Bell, Shield, Moon } from 'lucide-react';
+import React, { useState } from 'react';
+import {
+  Home,
+  CreditCard,
+  DollarSign,
+  TrendingUp,
+  Target,
+  Settings,
+  PieChart,
+  X,
+  User,
+  Bell,
+  Shield,
+  Moon,
+  Sun,
+  LogOut,
+  Lightbulb,
+  PieChart as PieChartIcon,
+  RotateCcw,
+  Check,
+} from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { FinanceProvider, useFinance } from './context/FinanceContext';
 import LoginPage from './components/auth/LoginPage';
 import MortgageAnalyzer from './components/MortgageAnalyzer';
 import CreditCardOptimizer from './components/CreditCardOptimizer';
@@ -9,19 +29,35 @@ import IncomeTracker from './components/IncomeTracker';
 import InvestmentsTracker from './components/InvestmentsTracker';
 import BudgetAnalyzer from './components/BudgetAnalyzer';
 import Dashboard from './components/Dashboard';
-import AIInsights from './components/AIInsights';
-import { Search, LogOut, Lightbulb, PieChart as PieChartIcon } from 'lucide-react';
+import AIInsights, { Page } from './components/AIInsights';
+import AIChatAssistant from './components/AIChatAssistant';
 
-type Page = 'dashboard' | 'mortgage' | 'credit-card' | 'debt' | 'income' | 'investments' | 'budget' | 'insights';
+type SettingsTab = 'profile' | 'notifications' | 'security' | 'appearance';
 
 const AppContent: React.FC = () => {
   const { user, logout } = useAuth();
-  const [currentPage, setCurrentPage] = React.useState<Page>('dashboard');
-  const [showSettings, setShowSettings] = React.useState(false);
+  const { preferences, updatePreferences, resetGuestData } = useFinance();
+  const [currentPage, setCurrentPage] = useState<Page>('dashboard');
+  const [showSettings, setShowSettings] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('profile');
+  const [profileName, setProfileName] = useState(preferences.fullName);
+  const [profileCurrency, setProfileCurrency] = useState(preferences.currency);
+  const [savedNotice, setSavedNotice] = useState(false);
 
   if (!user) {
     return <LoginPage />;
   }
+
+  const displayName = user.isAnonymous
+    ? preferences.fullName || 'Guest User'
+    : user.displayName || user.email?.split('@')[0] || 'User';
+
+  const initials = displayName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0].toUpperCase())
+    .join('') || 'FA';
 
   const navItems = [
     { id: 'dashboard' as Page, label: 'Dashboard', icon: Home },
@@ -51,16 +87,22 @@ const AppContent: React.FC = () => {
       case 'income':
         return <IncomeTracker />;
       case 'insights':
-        return <AIInsights />;
+        return <AIInsights onNavigate={setCurrentPage} />;
       default:
         return <Dashboard onNavigate={setCurrentPage} />;
     }
   };
 
+  const handleSaveProfile = () => {
+    updatePreferences({ fullName: profileName, currency: profileCurrency });
+    setSavedNotice(true);
+    setTimeout(() => setSavedNotice(false), 2000);
+  };
+
   return (
-    <div className="min-h-screen bg-slate-50 font-sans text-slate-900 selection:bg-blue-200">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 font-sans text-slate-900 dark:text-slate-100 selection:bg-blue-200 transition-colors duration-200">
       {/* Header */}
-      <header className="sticky top-0 z-50 bg-white/70 backdrop-blur-md border-b border-gray-200/50">
+      <header className="sticky top-0 z-50 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-gray-200/60 dark:border-slate-800">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center h-16">
             <div className="flex items-center gap-3">
@@ -68,26 +110,54 @@ const AppContent: React.FC = () => {
                 <DollarSign className="w-6 h-6 text-white" />
               </div>
               <div>
-                <h1 className="text-xl font-heading font-bold text-gray-900 tracking-tight">FinanceAI</h1>
-                <p className="text-[11px] font-medium text-blue-600 tracking-wide uppercase">AI-Powered Advisor</p>
+                <div className="flex items-center gap-2">
+                  <h1 className="text-xl font-heading font-bold text-gray-900 dark:text-white tracking-tight">FinanceAI</h1>
+                  {user.isAnonymous && (
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                      Demo
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] font-medium text-blue-600 dark:text-blue-400 tracking-wide uppercase">AI-Powered Advisor</p>
               </div>
             </div>
-            <div className="flex items-center gap-4">
-              <div className="hidden md:block text-right">
-                <p className="text-xs font-medium text-gray-500">Welcome,</p>
-                <p className="text-sm font-bold text-gray-900">{user.email?.split('@')[0]}</p>
+            <div className="flex items-center gap-2 sm:gap-3">
+              <div className="hidden md:block text-right mr-1">
+                <p className="text-xs font-medium text-gray-500 dark:text-slate-400">Welcome,</p>
+                <p className="text-sm font-bold text-gray-900 dark:text-white">{displayName}</p>
               </div>
-              <button onClick={logout} className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-full transition-all" title="Logout">
-                <div className="relative">
-                  <Target className="w-5 h-5 rotate-45" />
-                </div>
+              <button
+                onClick={() => updatePreferences({ darkMode: !preferences.darkMode })}
+                className="p-2 text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100/70 dark:hover:bg-slate-800 rounded-full transition-all"
+                title={preferences.darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              >
+                {preferences.darkMode ? <Sun className="w-5 h-5 text-amber-400" /> : <Moon className="w-5 h-5" />}
               </button>
-              <button onClick={() => setShowSettings(true)} className="p-2 text-gray-400 hover:text-gray-900 hover:bg-gray-100/50 rounded-full transition-all">
+              <button
+                onClick={() => {
+                  setProfileName(preferences.fullName);
+                  setProfileCurrency(preferences.currency);
+                  setShowSettings(true);
+                }}
+                className="p-2 text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100/70 dark:hover:bg-slate-800 rounded-full transition-all"
+                title="Settings"
+              >
                 <Settings className="w-5 h-5" />
               </button>
-              <div className="h-8 w-8 rounded-full bg-gradient-to-tr from-emerald-400 to-emerald-600 border-2 border-white shadow-sm overflow-hidden flex items-center justify-center cursor-pointer">
-                <span className="text-white text-xs font-bold">SR</span>
-              </div>
+              <button
+                onClick={logout}
+                className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-full transition-all"
+                title="Logout"
+              >
+                <LogOut className="w-5 h-5" />
+              </button>
+              <button
+                onClick={() => setShowSettings(true)}
+                className="h-8 w-8 rounded-full bg-gradient-to-tr from-emerald-400 to-emerald-600 border-2 border-white dark:border-slate-700 shadow-sm flex items-center justify-center cursor-pointer"
+                title="Profile & Settings"
+              >
+                <span className="text-white text-xs font-bold">{initials}</span>
+              </button>
             </div>
           </div>
         </div>
@@ -105,14 +175,14 @@ const AppContent: React.FC = () => {
                   onClick={() => setCurrentPage(item.id)}
                   className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-left transition-all duration-200 group relative ${
                     currentPage === item.id
-                      ? 'bg-white shadow-sm border border-gray-200/50 text-blue-700 font-semibold'
-                      : 'text-gray-600 hover:bg-gray-100/50 hover:text-gray-900 font-medium'
+                      ? 'bg-white dark:bg-slate-900 shadow-sm border border-gray-200/60 dark:border-slate-800 text-blue-700 dark:text-blue-400 font-semibold'
+                      : 'text-gray-600 dark:text-slate-400 hover:bg-gray-100/60 dark:hover:bg-slate-900/50 hover:text-gray-900 dark:hover:text-white font-medium'
                   }`}
                 >
                   {currentPage === item.id && (
                     <div className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-6 bg-blue-600 rounded-r-full"></div>
                   )}
-                  <Icon className={`w-5 h-5 ${currentPage === item.id ? 'text-blue-600' : 'text-gray-400 group-hover:text-gray-600'}`} />
+                  <Icon className={`w-5 h-5 ${currentPage === item.id ? 'text-blue-600 dark:text-blue-400' : 'text-gray-400 group-hover:text-gray-600 dark:group-hover:text-slate-300'}`} />
                   <span>{item.label}</span>
                 </button>
               );
@@ -120,21 +190,21 @@ const AppContent: React.FC = () => {
           </div>
         </nav>
 
-        {/* Mobile Navigation (Bottom Bar) */}
-        <nav className="lg:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 px-4 py-2 z-50 shadow-[0_-4px_10px_rgba(0,0,0,0.05)]">
-          <div className="flex justify-between items-center max-w-md mx-auto">
+        {/* Mobile Navigation (Scrollable Bottom Bar) */}
+        <nav className="lg:hidden fixed bottom-0 left-0 right-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-gray-200 dark:border-slate-800 px-2 py-1.5 z-40 shadow-[0_-4px_10px_rgba(0,0,0,0.05)]">
+          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
             {navItems.map((item) => {
               const Icon = item.icon;
               return (
                 <button
                   key={item.id}
                   onClick={() => setCurrentPage(item.id)}
-                  className={`flex flex-col items-center gap-1 p-2 rounded-lg transition-colors ${
-                    currentPage === item.id ? 'text-blue-600' : 'text-gray-500'
+                  className={`flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-lg shrink-0 transition-colors ${
+                    currentPage === item.id ? 'text-blue-600 dark:text-blue-400 bg-blue-50/70 dark:bg-blue-950/40' : 'text-gray-500 dark:text-slate-400'
                   }`}
                 >
-                  <Icon className="w-5 h-5" />
-                  <span className="text-[10px] font-medium">{item.label}</span>
+                  <Icon className="w-4 h-4" />
+                  <span className="text-[10px] font-medium whitespace-nowrap">{item.label}</span>
                 </button>
               );
             })}
@@ -142,64 +212,184 @@ const AppContent: React.FC = () => {
         </nav>
 
         {/* Main Content */}
-        <main className="flex-1 py-6 px-4 lg:py-8 lg:pr-0 overflow-hidden mb-20 lg:mb-0">
+        <main className="flex-1 py-6 px-4 lg:py-8 lg:pr-4 overflow-hidden mb-20 lg:mb-0">
           <div className="w-full mx-auto">{renderPage()}</div>
         </main>
       </div>
 
+      {/* Floating AI Advisor Chat */}
+      <AIChatAssistant onNavigate={setCurrentPage} />
+
       {/* Settings Modal */}
       {showSettings && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center z-[100] p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
-              <h2 className="text-xl font-heading font-semibold text-slate-800">Settings</h2>
-              <button onClick={() => setShowSettings(false)} className="text-slate-400 hover:text-slate-600 transition-colors">
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center z-[100] p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-xl w-full max-w-2xl overflow-hidden border border-slate-200 dark:border-slate-800">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-slate-800">
+              <h2 className="text-xl font-heading font-semibold text-slate-800 dark:text-white">Settings</h2>
+              <button onClick={() => setShowSettings(false)} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors">
                 <X className="w-5 h-5" />
               </button>
             </div>
-            
-            <div className="flex h-[400px]">
-              <div className="w-1/3 border-r border-slate-100 p-4 space-y-1 bg-slate-50/50">
-                <button className="w-full flex items-center gap-3 px-3 py-2 bg-blue-50 text-blue-700 rounded-lg text-sm font-medium">
-                  <User className="w-4 h-4" /> Profile
-                </button>
-                <button className="w-full flex items-center gap-3 px-3 py-2 text-slate-600 hover:bg-slate-100 rounded-lg text-sm font-medium transition-colors">
-                  <Bell className="w-4 h-4" /> Notifications
-                </button>
-                <button className="w-full flex items-center gap-3 px-3 py-2 text-slate-600 hover:bg-slate-100 rounded-lg text-sm font-medium transition-colors">
-                  <Shield className="w-4 h-4" /> Security
-                </button>
-                <button className="w-full flex items-center gap-3 px-3 py-2 text-slate-600 hover:bg-slate-100 rounded-lg text-sm font-medium transition-colors">
-                  <Moon className="w-4 h-4" /> Appearance
-                </button>
+
+            <div className="flex flex-col sm:flex-row min-h-[380px]">
+              <div className="sm:w-1/3 border-b sm:border-b-0 sm:border-r border-slate-100 dark:border-slate-800 p-4 flex sm:flex-col gap-1 bg-slate-50/50 dark:bg-slate-950/40 overflow-x-auto">
+                {[
+                  { id: 'profile' as SettingsTab, label: 'Profile', icon: User },
+                  { id: 'notifications' as SettingsTab, label: 'Notifications', icon: Bell },
+                  { id: 'security' as SettingsTab, label: 'Security', icon: Shield },
+                  { id: 'appearance' as SettingsTab, label: 'Appearance', icon: Moon },
+                ].map((tab) => {
+                  const Icon = tab.icon;
+                  const active = settingsTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      onClick={() => setSettingsTab(tab.id)}
+                      className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium shrink-0 transition-colors ${
+                        active
+                          ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300'
+                          : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4" /> {tab.label}
+                    </button>
+                  );
+                })}
               </div>
-              
-              <div className="w-2/3 p-6 overflow-y-auto">
-                <h3 className="text-lg font-medium text-slate-800 mb-4">Profile Information</h3>
-                <div className="space-y-4">
-                  <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">Full Name</label>
-                    <input type="text" defaultValue="Srini Finance" className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all" />
+
+              <div className="sm:w-2/3 p-6 overflow-y-auto">
+                {settingsTab === 'profile' && (
+                  <>
+                    <h3 className="text-lg font-medium text-slate-800 dark:text-white mb-4">Profile Information</h3>
+                    <div className="space-y-4">
+                      <div>
+                        <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Full Name</label>
+                        <input
+                          type="text"
+                          value={profileName}
+                          onChange={(e) => setProfileName(e.target.value)}
+                          className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Email Address</label>
+                        <input
+                          type="email"
+                          value={user.email || 'guest@finance.ai'}
+                          disabled
+                          className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-slate-500 rounded-lg outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Currency Preference</label>
+                        <select
+                          value={profileCurrency}
+                          onChange={(e) => setProfileCurrency(e.target.value as any)}
+                          className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none"
+                        >
+                          <option value="CAD">CAD ($)</option>
+                          <option value="USD">USD ($)</option>
+                          <option value="EUR">EUR (€)</option>
+                          <option value="GBP">GBP (£)</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div className="mt-6 pt-5 border-t border-slate-100 dark:border-slate-800 flex items-center gap-3">
+                      <button
+                        onClick={handleSaveProfile}
+                        className="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-2"
+                      >
+                        {savedNotice ? <Check className="w-4 h-4" /> : null}
+                        {savedNotice ? 'Saved!' : 'Save Changes'}
+                      </button>
+                    </div>
+                  </>
+                )}
+
+                {settingsTab === 'notifications' && (
+                  <div className="space-y-4">
+                    <h3 className="text-lg font-medium text-slate-800 dark:text-white mb-2">Notification Preferences</h3>
+                    {[
+                      { key: 'rateAlerts' as const, label: 'Mortgage Rate Alerts', desc: 'Notify when market rates drop below your current rate' },
+                      { key: 'budgetAlerts' as const, label: 'Budget Threshold Alerts', desc: 'Warn when category spending exceeds 80% of limit' },
+                      { key: 'weeklyDigest' as const, label: 'Weekly Wealth Digest', desc: 'Summary of net worth and debt payoff progress' },
+                    ].map((item) => (
+                      <label key={item.key} className="flex items-start justify-between gap-4 p-3 rounded-xl border border-slate-100 dark:border-slate-800 cursor-pointer">
+                        <div>
+                          <p className="text-sm font-medium text-slate-800 dark:text-slate-200">{item.label}</p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400">{item.desc}</p>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={preferences.notifications[item.key]}
+                          onChange={(e) =>
+                            updatePreferences({
+                              notifications: { ...preferences.notifications, [item.key]: e.target.checked },
+                            })
+                          }
+                          className="mt-1 h-4 w-4 accent-blue-600"
+                        />
+                      </label>
+                    ))}
                   </div>
-                  <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">Email Address</label>
-                    <input type="email" defaultValue="srini@finance.ai" className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all" />
+                )}
+
+                {settingsTab === 'security' && (
+                  <div className="space-y-4">
+                    <h3 className="text-lg font-medium text-slate-800 dark:text-white mb-2">Security & Data</h3>
+                    <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700">
+                      <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
+                        Account Mode: {user.isAnonymous ? 'Guest Demo (Local Storage)' : 'Authenticated (Firebase)'}
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                        {user.isAnonymous
+                          ? 'Your demo changes are saved locally in this browser.'
+                          : 'Your financial data is synced securely with your Firebase account.'}
+                      </p>
+                    </div>
+                    {user.isAnonymous && (
+                      <button
+                        onClick={() => {
+                          if (confirm('Reset all guest demo data back to sample defaults?')) {
+                            resetGuestData();
+                            setShowSettings(false);
+                          }
+                        }}
+                        className="flex items-center gap-2 px-4 py-2 bg-amber-50 text-amber-700 border border-amber-200 rounded-lg text-sm font-medium hover:bg-amber-100 transition-colors"
+                      >
+                        <RotateCcw className="w-4 h-4" /> Reset Demo Data to Defaults
+                      </button>
+                    )}
                   </div>
-                  <div>
-                    <label className="block text-sm font-medium text-slate-700 mb-1">Currency Preference</label>
-                    <select className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none transition-all">
-                      <option>CAD ($)</option>
-                      <option>USD ($)</option>
-                      <option>EUR (€)</option>
-                    </select>
+                )}
+
+                {settingsTab === 'appearance' && (
+                  <div className="space-y-4">
+                    <h3 className="text-lg font-medium text-slate-800 dark:text-white mb-2">Appearance</h3>
+                    <div className="grid grid-cols-2 gap-4">
+                      <button
+                        onClick={() => updatePreferences({ darkMode: false })}
+                        className={`p-4 rounded-xl border-2 text-left transition-all ${
+                          !preferences.darkMode ? 'border-blue-600 bg-blue-50/50 dark:bg-blue-950/30' : 'border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        <Sun className="w-5 h-5 text-amber-500 mb-2" />
+                        <p className="text-sm font-semibold">Light Mode</p>
+                        <p className="text-xs text-slate-500">Clean, bright interface</p>
+                      </button>
+                      <button
+                        onClick={() => updatePreferences({ darkMode: true })}
+                        className={`p-4 rounded-xl border-2 text-left transition-all ${
+                          preferences.darkMode ? 'border-blue-600 bg-blue-50/50 dark:bg-blue-950/30' : 'border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        <Moon className="w-5 h-5 text-indigo-400 mb-2" />
+                        <p className="text-sm font-semibold">Dark Mode</p>
+                        <p className="text-xs text-slate-500">Easy on the eyes at night</p>
+                      </button>
+                    </div>
                   </div>
-                </div>
-                
-                <div className="mt-8 pt-6 border-t border-slate-100">
-                  <button className="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 transition-colors">
-                    Save Changes
-                  </button>
-                </div>
+                )}
               </div>
             </div>
           </div>
@@ -212,7 +402,9 @@ const AppContent: React.FC = () => {
 const App: React.FC = () => {
   return (
     <AuthProvider>
-      <AppContent />
+      <FinanceProvider>
+        <AppContent />
+      </FinanceProvider>
     </AuthProvider>
   );
 };

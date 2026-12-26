@@ -1,11 +1,14 @@
 import React from 'react';
-import { Lightbulb, TrendingDown, TrendingUp, AlertCircle, ArrowRight, Wallet, CreditCard, ShieldCheck, Zap } from 'lucide-react';
+import { Lightbulb, TrendingDown, TrendingUp, AlertCircle, ArrowRight, Wallet, ShieldCheck, Zap } from 'lucide-react';
 import Card from './ui/Card';
-import { useAuth } from '../context/AuthContext';
-import { SAMPLE_INVESTMENTS, SAMPLE_INCOME, SAMPLE_CREDIT_CARDS, SAMPLE_DEBTS, SAMPLE_MORTGAGES, SAMPLE_TRANSACTIONS, SAMPLE_BUDGETS } from '../lib/sampleData';
-import { db } from '../lib/firebase';
-import { collection, query, where, onSnapshot } from 'firebase/firestore';
+import { useFinance } from '../context/FinanceContext';
+import { getMonthlyIncome, getMonthlyExpenses } from '../lib/financeMath';
 
+export type Page = 'dashboard' | 'mortgage' | 'credit-card' | 'debt' | 'income' | 'investments' | 'budget' | 'insights';
+
+interface AIInsightsProps {
+  onNavigate?: (page: Page) => void;
+}
 
 interface Suggestion {
   id: string;
@@ -15,6 +18,7 @@ interface Suggestion {
   description: string;
   impact: string;
   action: string;
+  targetPage: Page;
   icon: any;
   // Rich detail fields for expanded guidance
   steps?: string[];
@@ -22,58 +26,9 @@ interface Suggestion {
   lenderTip?: string;
 }
 
-const AIInsights: React.FC = () => {
-  const { user } = useAuth();
-  const [loading, setLoading] = React.useState(true);
-  const [data, setData] = React.useState({
-    investments: [] as any[],
-    income: [] as any[],
-    creditCards: [] as any[],
-    debts: [] as any[],
-    mortgages: [] as any[],
-    transactions: [] as any[],
-    budgets: [] as any[]
-  });
-
-  React.useEffect(() => {
-    if (!user) return;
-
-    if (user.isAnonymous) {
-      const savedTx = localStorage.getItem('guest_transactions');
-      setData({
-        investments: SAMPLE_INVESTMENTS,
-        income: SAMPLE_INCOME,
-        creditCards: SAMPLE_CREDIT_CARDS,
-        debts: SAMPLE_DEBTS,
-        mortgages: SAMPLE_MORTGAGES,
-        transactions: savedTx ? JSON.parse(savedTx) : SAMPLE_TRANSACTIONS,
-        budgets: SAMPLE_BUDGETS
-      });
-      setLoading(false);
-      return;
-    }
-
-    const collections = ['investments', 'income_sources', 'credit_cards', 'debts', 'mortgages', 'transactions'];
-    const unsubscribes: (() => void)[] = [];
-
-    collections.forEach(colName => {
-      const q = query(collection(db, colName), where('userId', '==', user.uid));
-      const unsub = onSnapshot(q, (snapshot) => {
-        const docs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-        setData(prev => ({
-          ...prev,
-          [colName === 'income_sources' ? 'income' : colName === 'credit_cards' ? 'creditCards' : colName]: docs
-        }));
-      });
-      unsubscribes.push(unsub);
-    });
-    
-    // Budgets are not stored in Firebase in the current implementation, using static samples
-    setData(prev => ({ ...prev, budgets: SAMPLE_BUDGETS }));
-
-    setLoading(false);
-    return () => unsubscribes.forEach(unsub => unsub());
-  }, [user]);
+const AIInsights: React.FC<AIInsightsProps> = ({ onNavigate }) => {
+  const { investments, income, creditCards, debts, mortgages, transactions, budgets } = useFinance();
+  const data = { investments, income, creditCards, debts, mortgages, transactions, budgets };
 
   const generateSuggestions = (): Suggestion[] => {
     const suggestions: Suggestion[] = [];
@@ -95,7 +50,6 @@ const AIInsights: React.FC = () => {
         const remainingMonths = Math.min(termMonths, 240);
         const totalInterestSaved = monthlySavings * remainingMonths;
         const estClosingCosts = 2500;
-        const breakEvenMonths = Math.ceil(estClosingCosts / monthlySavings);
         const rateGap = (currentRate - marketRate).toFixed(2);
 
         if (monthsToRenewal >= 6) {
@@ -108,6 +62,7 @@ const AIInsights: React.FC = () => {
             description: `Your rate of ${currentRate}% is ${rateGap}% above today's market rate (~${marketRate}%). You are ${monthsToRenewal} months from renewal. Refinancing now could save you money, but involves a prepayment penalty estimated at ~$${estimatedPenalty.toLocaleString()}. Review the break-even analysis below before acting.`,
             impact: `~$${Math.round(monthlySavings).toLocaleString()}/mo · $${Math.round(yearlySavings).toLocaleString()}/yr`,
             action: 'Get a Rate Quote Today',
+            targetPage: 'mortgage',
             icon: TrendingDown,
             steps: [
               'Request a mortgage statement from your lender to confirm your exact prepayment penalty (IRD or 3-month interest rule).',
@@ -137,6 +92,7 @@ const AIInsights: React.FC = () => {
             description: `Your mortgage renews in ${monthsToRenewal} months. Your current rate of ${currentRate}% is ${rateGap}% above market. This is the BEST time to shop — you can switch lenders with no prepayment penalty.`,
             impact: `~$${Math.round(monthlySavings).toLocaleString()}/mo · $${Math.round(yearlySavings).toLocaleString()}/yr · ~$${Math.round(totalInterestSaved).toLocaleString()} over term`,
             action: 'Start Rate Shopping Now',
+            targetPage: 'mortgage',
             icon: TrendingDown,
             steps: [
               'Start shopping NOW — lenders allow you to lock in a rate 120 days before renewal with no penalty.',
@@ -166,6 +122,7 @@ const AIInsights: React.FC = () => {
           description: `Your ${m.name} mortgage (${currentRate}%) renews in ~${monthsToRenewal} months. Your rate is competitive, but auto-renewing without shopping is the most common mortgage mistake Canadians make.`,
           impact: 'Protect your rate & avoid auto-renewal hike',
           action: 'Plan Your Renewal',
+          targetPage: 'mortgage',
           icon: TrendingUp,
           steps: [
             `Start shopping 120 days before ${m.renewalDate} — lenders allow early rate locks with no penalty.`,
@@ -197,6 +154,7 @@ const AIInsights: React.FC = () => {
         description: `You have ${highInterestCards.length} credit cards with APRs over 15%. Total balance: $${totalHighDebt.toLocaleString()}.`,
         impact: 'Reduce interest costs by 60%+',
         action: 'Explore Balance Transfer Cards',
+        targetPage: 'credit-card',
         icon: AlertCircle
       });
     }
@@ -214,6 +172,7 @@ const AIInsights: React.FC = () => {
         description: `Your liquid savings ($${savings.toLocaleString()}) are below the recommended 3-6 months of expenses based on your budget (~$${Math.round(monthlyBudgetLimit * 3).toLocaleString()}).`,
         impact: 'Financial security & peace of mind',
         action: 'Set Up Automated Transfer',
+        targetPage: 'investments',
         icon: ShieldCheck
       });
     }
@@ -229,6 +188,7 @@ const AIInsights: React.FC = () => {
         description: 'You may have unused TFSA contribution room. Investing in a TFSA allows your gains to grow tax-free.',
         impact: 'Tax-free growth on investments',
         action: 'View Contribution Limits',
+        targetPage: 'investments',
         icon: Wallet
       });
     }
@@ -248,6 +208,7 @@ const AIInsights: React.FC = () => {
                 description: `You have a small debt balance of $${smallestBalance}. Pay this off first (Snowball method) to build momentum before tackling larger debts.`,
                 impact: 'Quick win & motivation boost',
                 action: 'Set Up Payoff Plan',
+                targetPage: 'debt',
                 icon: Zap
             });
         } else {
@@ -259,6 +220,7 @@ const AIInsights: React.FC = () => {
                 description: 'You have multiple large debts. Using the Avalanche method (highest interest first) is mathematically optimal and could save you months of payments.',
                 impact: 'Be debt-free 15% faster',
                 action: 'View Payoff Plan',
+                targetPage: 'debt',
                 icon: Zap
             });
         }
@@ -280,6 +242,7 @@ const AIInsights: React.FC = () => {
                     description: `You have spent $${spent.toFixed(2)} in ${budget.category}, exceeding your limit of $${budget.limit}. Consider reducing spending here next month.`,
                     impact: `Save $${(spent - parseFloat(budget.limit)).toFixed(2)} by adhering to budget`,
                     action: 'Review Budget',
+                    targetPage: 'budget',
                     icon: AlertCircle
                 });
             }
@@ -291,6 +254,16 @@ const AIInsights: React.FC = () => {
 
   const suggestions = generateSuggestions();
 
+  const monthlyIncome = getMonthlyIncome(income);
+  const { totalMonthlyOutflow, mortgagePayments, debtPayments } = getMonthlyExpenses(transactions, mortgages, debts, creditCards, budgets);
+  const savingsRate = monthlyIncome > 0 ? ((monthlyIncome - totalMonthlyOutflow) / monthlyIncome) * 100 : 0;
+  const dtiRatio = monthlyIncome > 0 ? ((mortgagePayments + debtPayments) / monthlyIncome) * 100 : 0;
+  const liquidSavings = investments.filter(i => i.type === 'savings').reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
+  const emergencyRunway = totalMonthlyOutflow > 0 ? liquidSavings / totalMonthlyOutflow : 0;
+  const totalAssets = investments.reduce((s, i) => s + (parseFloat(i.value) || 0), 0) + mortgages.reduce((s, m) => s + (parseFloat(m.propertyValue) || 0), 0);
+  const totalLiabilities = creditCards.reduce((s, c) => s + (parseFloat(c.balance) || 0), 0) + debts.reduce((s, d) => s + (parseFloat(d.balance) || 0), 0) + mortgages.reduce((s, m) => s + (parseFloat(m.currentBalance) || 0), 0);
+  const netWorthToIncome = monthlyIncome > 0 ? (totalAssets - totalLiabilities) / (monthlyIncome * 12) : 0;
+
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-3">
@@ -301,6 +274,36 @@ const AIInsights: React.FC = () => {
           <h2 className="text-2xl font-bold text-gray-900">AI Financial Insights</h2>
           <p className="text-gray-500">Personalized recommendations based on your unique financial profile</p>
         </div>
+      </div>
+
+      {/* Analyst Financial Ratios Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <Card className="p-4">
+          <p className="text-xs text-gray-500 font-medium uppercase">Savings Rate</p>
+          <p className={`text-2xl font-bold mt-1 ${savingsRate >= 20 ? 'text-emerald-600' : savingsRate >= 10 ? 'text-blue-600' : 'text-amber-600'}`}>
+            {savingsRate.toFixed(1)}%
+          </p>
+          <p className="text-xs text-gray-400 mt-0.5">Target: ≥ 20%</p>
+        </Card>
+        <Card className="p-4">
+          <p className="text-xs text-gray-500 font-medium uppercase">Debt-to-Income (DTI)</p>
+          <p className={`text-2xl font-bold mt-1 ${dtiRatio <= 36 ? 'text-emerald-600' : dtiRatio <= 44 ? 'text-amber-600' : 'text-red-600'}`}>
+            {dtiRatio.toFixed(1)}%
+          </p>
+          <p className="text-xs text-gray-400 mt-0.5">Lender max: ~44%</p>
+        </Card>
+        <Card className="p-4">
+          <p className="text-xs text-gray-500 font-medium uppercase">Emergency Runway</p>
+          <p className={`text-2xl font-bold mt-1 ${emergencyRunway >= 3 ? 'text-emerald-600' : 'text-amber-600'}`}>
+            {emergencyRunway.toFixed(1)} mo
+          </p>
+          <p className="text-xs text-gray-400 mt-0.5">Target: 3–6 months</p>
+        </Card>
+        <Card className="p-4">
+          <p className="text-xs text-gray-500 font-medium uppercase">Net Worth / Income</p>
+          <p className="text-2xl font-bold text-indigo-600 mt-1">{netWorthToIncome.toFixed(1)}x</p>
+          <p className="text-xs text-gray-400 mt-0.5">Annual gross multiple</p>
+        </Card>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -399,7 +402,10 @@ const AIInsights: React.FC = () => {
                         {suggestion.impact}
                       </span>
                     </div>
-                    <button className="w-full flex items-center justify-center gap-2 py-2 px-4 bg-gray-900 text-white rounded-lg text-sm font-semibold hover:bg-gray-800 transition-colors group">
+                    <button
+                      onClick={() => onNavigate?.(suggestion.targetPage)}
+                      className="w-full flex items-center justify-center gap-2 py-2 px-4 bg-gray-900 text-white rounded-lg text-sm font-semibold hover:bg-gray-800 transition-colors group"
+                    >
                       {suggestion.action}
                       <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
                     </button>
@@ -423,7 +429,7 @@ const AIInsights: React.FC = () => {
         <div className="relative z-10">
           <div className="flex items-center gap-2 mb-4">
             <Zap className="w-5 h-5 text-yellow-400" />
-            <h3 className="text-lg font-bold">Market Intelligence April 2026</h3>
+            <h3 className="text-lg font-bold">Market Intelligence — {new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}</h3>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div className="p-4 bg-white/10 rounded-xl backdrop-blur-sm border border-white/10">

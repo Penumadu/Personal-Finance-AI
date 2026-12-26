@@ -1,24 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
-import { PieChart as PieChartIcon, Tag, AlertTriangle, Plus, X, DollarSign, TrendingDown, FileUp, Loader2, Check, AlertCircle } from 'lucide-react';
+import { PieChart as PieChartIcon, Tag, AlertTriangle, Plus, X, FileUp, Loader2, Check, Search, Download } from 'lucide-react';
 import Card from './ui/Card';
-import { useAuth } from '../context/AuthContext';
-import { db } from '../lib/firebase';
-import { collection, addDoc, query, where, onSnapshot, deleteDoc, doc, setDoc } from 'firebase/firestore';
-import { SAMPLE_TRANSACTIONS, SAMPLE_BUDGETS, SAMPLE_MORTGAGES } from '../lib/sampleData';
+import { useFinance, TransactionItem } from '../context/FinanceContext';
+import { getMonthlyIncome } from '../lib/financeMath';
 
-interface Transaction {
-  id: string;
-  date: string;
-  description: string;
-  amount: string;
-  category: string;
-}
-
-interface BudgetLimit {
-  category: string;
-  limit: string;
-}
+type Transaction = TransactionItem;
 
 const CATEGORIES = [
   'Housing', 'Transportation', 'Food', 'Healthcare', 'Entertainment', 'Shopping', 'Utilities', 'Other'
@@ -26,15 +13,68 @@ const CATEGORIES = [
 
 const COLORS = ['#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899', '#06B6D4', '#6B7280'];
 
+const CATEGORY_KEYWORDS: Record<string, string[]> = {
+  Housing: ['rent', 'mortgage', 'lease', 'home depot', 'lowes', 'ikea', 'apartments', 'storage'],
+  Transportation: ['uber', 'lyft', 'gas', 'shell', 'exxon', 'chevron', 'parking', 'transit', 'train', 'bus', 'airline', 'esso', 'petro'],
+  Food: ['restaurant', 'cafe', 'grocery', 'whole foods', 'starbucks', 'mcdonald', 'subway', 'doordash', 'ubereats', 'costco', 'walmart', 'tim hortons', 'loblaws', 'metro', 'pizza'],
+  Healthcare: ['pharmacy', 'cvs', 'walgreens', 'shoppers drug', 'doctor', 'hospital', 'medical', 'dental', 'clinic', 'gym'],
+  Entertainment: ['netflix', 'spotify', 'cinema', 'movie', 'game', 'hulu', 'disney', 'steam', 'concert', 'theater'],
+  Shopping: ['amazon', 'target', 'best buy', 'nike', 'apple', 'ebay', 'etsy', 'zara', 'sephora', 'indigo'],
+  Utilities: ['electric', 'water', 'internet', 'verizon', 'rogers', 'bell', 'telus', 'comcast', 'at&t', 'hydro', 'utility'],
+};
 
+function categorizeLocal(description: string): string {
+  const desc = description.toLowerCase();
+  for (const [cat, keywords] of Object.entries(CATEGORY_KEYWORDS)) {
+    if (keywords.some((k) => desc.includes(k))) return cat;
+  }
+  return 'Other';
+}
+
+function parseCsvLocally(text: string): Transaction[] {
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length < 2) return [];
+  const headers = lines[0].split(',').map((h) => h.trim().toLowerCase().replace(/^"|"$/g, ''));
+  const dateIdx = Math.max(0, headers.findIndex((h) => h.includes('date') || h.includes('day')));
+  const descIdx = Math.max(1, headers.findIndex((h) => h.includes('desc') || h.includes('merchant') || h.includes('payee')));
+  const amtIdx = headers.findIndex((h) => h.includes('amount') || h.includes('debit') || h.includes('price') || h.includes('total'));
+  const resolvedAmtIdx = amtIdx >= 0 ? amtIdx : headers.length - 1;
+
+  const txs: Transaction[] = [];
+  for (let i = 1; i < lines.length; i++) {
+    const cols = lines[i].split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
+    if (cols.length <= Math.max(dateIdx, descIdx, resolvedAmtIdx)) continue;
+    const rawAmt = cols[resolvedAmtIdx].replace(/[^\d.-]/g, '');
+    const amt = parseFloat(rawAmt);
+    if (isNaN(amt)) continue;
+    const desc = cols[descIdx] || 'Transaction';
+    const descLower = desc.toLowerCase();
+    if (['payment', 'thank you', 'autopay'].some((k) => descLower.includes(k)) && !descLower.includes('rent')) continue;
+    txs.push({
+      id: `local-${Date.now()}-${i}`,
+      date: cols[dateIdx] || new Date().toISOString().split('T')[0],
+      description: desc,
+      amount: Math.abs(amt).toFixed(2),
+      category: categorizeLocal(desc),
+    });
+  }
+  return txs;
+}
 
 const BudgetAnalyzer: React.FC = () => {
-  const { user } = useAuth();
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [budgets, setBudgets] = useState<BudgetLimit[]>(SAMPLE_BUDGETS);
-  const [mortgages, setMortgages] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const {
+    transactions,
+    budgets,
+    mortgages,
+    income,
+    addTransaction,
+    addTransactionsBulk,
+    removeTransaction: removeTransactionFromStore,
+    updateBudgetLimit,
+  } = useFinance();
   const [activeTab, setActiveTab] = useState<'overview' | 'transactions' | 'budgets'>('overview');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterCategory, setFilterCategory] = useState<string>('ALL');
 
   const [showAddTx, setShowAddTx] = useState(false);
   const [newTx, setNewTx] = useState<Partial<Transaction>>({
@@ -53,105 +93,38 @@ const BudgetAnalyzer: React.FC = () => {
   const [importedTransactions, setImportedTransactions] = useState<Transaction[]>([]);
   const [importStep, setImportStep] = useState<'upload' | 'review'>('upload');
 
-  useEffect(() => {
-    if (!user) return;
-
-    if (user.isAnonymous) {
-      const savedTx = localStorage.getItem('guest_transactions');
-      if (savedTx) {
-        setTransactions(JSON.parse(savedTx));
-      } else {
-        setTransactions(SAMPLE_TRANSACTIONS);
-      }
-      const savedBudgets = localStorage.getItem('guest_budgets');
-      if (savedBudgets) {
-        setBudgets(JSON.parse(savedBudgets));
-      }
-      setMortgages(SAMPLE_MORTGAGES);
-      setLoading(false);
-      return;
-    }
-
-    const q = query(collection(db, 'transactions'), where('userId', '==', user.uid));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const txData = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) as Transaction[];
-      setTransactions(txData.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()));
-    });
-
-    const qMort = query(collection(db, 'mortgages'), where('userId', '==', user.uid));
-    const unsubMort = onSnapshot(qMort, (snapshot) => {
-      setMortgages(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
-    });
-
-    const unsubBudgets = onSnapshot(doc(db, 'budgets', user.uid), (docSnap) => {
-      if (docSnap.exists() && docSnap.data().limits) {
-        setBudgets(docSnap.data().limits);
-      }
-    });
-
-    setLoading(false);
-    return () => { unsubscribe(); unsubMort(); unsubBudgets(); };
-  }, [user]);
-
   const handleAddTransaction = async () => {
-    if (!newTx.description || !newTx.amount || !user) return;
-
-    if (user.isAnonymous) {
-      const id = Math.random().toString(36).substring(7);
-      const updatedTx = [{ ...newTx, id } as Transaction, ...transactions];
-      setTransactions(updatedTx);
-      localStorage.setItem('guest_transactions', JSON.stringify(updatedTx));
-      setShowAddTx(false);
-      setNewTx({ date: new Date().toISOString().split('T')[0], description: '', amount: '', category: 'Food' });
-      return;
-    }
-
+    if (!newTx.description || !newTx.amount) return;
     try {
-      await addDoc(collection(db, 'transactions'), {
-        ...newTx,
-        userId: user.uid,
-        createdAt: new Date().toISOString()
+      await addTransaction({
+        date: newTx.date || new Date().toISOString().split('T')[0],
+        description: newTx.description,
+        amount: newTx.amount,
+        category: newTx.category || 'Food',
       });
       setShowAddTx(false);
       setNewTx({ date: new Date().toISOString().split('T')[0], description: '', amount: '', category: 'Food' });
     } catch (error) {
       console.error("Error adding transaction: ", error);
-      alert("Failed to add transaction. " + (user.isAnonymous ? "Guest mode issue." : "Check permissions."));
+      alert("Failed to add transaction.");
     }
   };
 
   const removeTransaction = async (id: string) => {
     if (!confirm('Are you sure you want to delete this transaction?')) return;
-    
-    if (user?.isAnonymous) {
-      const updatedTx = transactions.filter(t => t.id !== id);
-      setTransactions(updatedTx);
-      localStorage.setItem('guest_transactions', JSON.stringify(updatedTx));
-      return;
-    }
-
     try {
-      await deleteDoc(doc(db, 'transactions', id));
+      await removeTransactionFromStore(id);
     } catch (error) {
       console.error("Error removing transaction: ", error);
     }
   };
 
   const saveLimit = async (category: string) => {
-    const updatedBudgets = budgets.map(b => 
-      b.category === category ? { ...b, limit: editLimitValue } : b
-    );
-    setBudgets(updatedBudgets);
     setEditingCategory(null);
-
-    if (user?.isAnonymous) {
-      localStorage.setItem('guest_budgets', JSON.stringify(updatedBudgets));
-    } else if (user) {
-      try {
-        await setDoc(doc(db, 'budgets', user.uid), { limits: updatedBudgets }, { merge: true });
-      } catch (error) {
-        console.error('Error saving budget:', error);
-      }
+    try {
+      await updateBudgetLimit(category, editLimitValue);
+    } catch (error) {
+      console.error('Error saving budget:', error);
     }
   };
 
@@ -165,57 +138,53 @@ const BudgetAnalyzer: React.FC = () => {
       formData.append('files', files[i]);
     }
 
+    const apiBase = import.meta.env.VITE_API_URL || '';
     try {
-      const response = await fetch('http://localhost:8000/api/v1/cards/upload-statement', {
+      const response = await fetch(`${apiBase}/api/v1/cards/upload-statement`, {
         method: 'POST',
         body: formData,
       });
-
-      if (!response.ok) throw new Error('Upload failed');
-
+      if (!response.ok) throw new Error('Backend upload failed');
       const data = await response.json();
-      setImportedTransactions(data.transactions);
+      setImportedTransactions(
+        (data.transactions || []).map((tx: any) => ({ ...tx, amount: tx.amount.toString() }))
+      );
       setImportStep('review');
-    } catch (error) {
-      console.error('Error uploading:', error);
-      alert('Failed to upload and parse statements. Please ensure the backend is running and the file is a valid CSV.');
+    } catch {
+      // Graceful client-side CSV fallback when backend is not running
+      try {
+        const allLocal: Transaction[] = [];
+        for (let i = 0; i < files.length; i++) {
+          const text = await files[i].text();
+          allLocal.push(...parseCsvLocally(text));
+        }
+        if (allLocal.length === 0) {
+          alert('No valid transactions found in the CSV file. Ensure it has Date, Description, and Amount columns.');
+        } else {
+          setImportedTransactions(allLocal);
+          setImportStep('review');
+        }
+      } catch (fallbackErr) {
+        console.error('Error parsing CSV locally:', fallbackErr);
+        alert('Failed to parse CSV statement.');
+      }
     } finally {
       setIsUploading(false);
     }
   };
 
   const confirmImport = async () => {
-    if (!user || importedTransactions.length === 0) return;
-
-    setLoading(true);
+    if (importedTransactions.length === 0) return;
     try {
-      if (user.isAnonymous) {
-        const updatedTx = [...importedTransactions, ...transactions];
-        setTransactions(updatedTx);
-        localStorage.setItem('guest_transactions', JSON.stringify(updatedTx));
-      } else {
-        // Add each transaction to Firestore
-        const promises = importedTransactions.map(tx => 
-          addDoc(collection(db, 'transactions'), {
-            date: tx.date,
-            description: tx.description,
-            amount: tx.amount.toString(),
-            category: tx.category,
-            userId: user.uid,
-            createdAt: new Date().toISOString()
-          })
-        );
-        await Promise.all(promises);
-      }
+      await addTransactionsBulk(
+        importedTransactions.map(({ id: _id, ...rest }) => rest)
+      );
       setShowImportModal(false);
       setImportedTransactions([]);
       setImportStep('upload');
-      alert(`Successfully imported ${importedTransactions.length} transactions!`);
     } catch (error) {
       console.error('Error importing:', error);
       alert('Failed to import transactions.');
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -327,7 +296,7 @@ const BudgetAnalyzer: React.FC = () => {
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
                     <Pie data={pieData} cx="50%" cy="50%" innerRadius={60} outerRadius={80} paddingAngle={2} dataKey="value">
-                      {pieData.map((entry, index) => (
+                      {pieData.map((_, index) => (
                         <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                       ))}
                     </Pie>
@@ -364,12 +333,92 @@ const BudgetAnalyzer: React.FC = () => {
                 )}
               </div>
             </Card>
+
+            {/* 50/30/20 Rule Analysis */}
+            {(() => {
+              const monthlyInc = getMonthlyIncome(income);
+              const needsCats = ['Housing', 'Food', 'Transportation', 'Utilities', 'Healthcare'];
+              const wantsCats = ['Entertainment', 'Shopping', 'Other'];
+              const needsSpent = spendingByCategory.filter(c => needsCats.includes(c.category)).reduce((s, c) => s + c.spent, 0);
+              const wantsSpent = spendingByCategory.filter(c => wantsCats.includes(c.category)).reduce((s, c) => s + c.spent, 0);
+              const savingsAmt = Math.max(0, monthlyInc - totalSpent);
+              const base = monthlyInc > 0 ? monthlyInc : Math.max(1, totalSpent);
+              const rows = [
+                { label: 'Needs (Target 50%)', pct: (needsSpent / base) * 100, amt: needsSpent, target: 50, color: 'bg-blue-500' },
+                { label: 'Wants (Target 30%)', pct: (wantsSpent / base) * 100, amt: wantsSpent, target: 30, color: 'bg-purple-500' },
+                { label: 'Savings (Target 20%)', pct: (savingsAmt / base) * 100, amt: savingsAmt, target: 20, color: 'bg-emerald-500' },
+              ];
+              return (
+                <Card title="50 / 30 / 20 Rule" subtitle="Needs vs Wants vs Savings">
+                  <div className="space-y-3">
+                    {rows.map((r) => (
+                      <div key={r.label} className="space-y-1">
+                        <div className="flex justify-between text-xs">
+                          <span className="font-medium text-gray-700">{r.label}</span>
+                          <span className="font-bold text-gray-900">{r.pct.toFixed(0)}% (${Math.round(r.amt).toLocaleString()})</span>
+                        </div>
+                        <div className="w-full h-2 bg-gray-100 rounded-full overflow-hidden">
+                          <div className={`h-2 ${r.color} rounded-full`} style={{ width: `${Math.min(100, r.pct)}%` }} />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </Card>
+              );
+            })()}
           </div>
         </div>
       )}
 
-      {activeTab === 'transactions' && (
+      {activeTab === 'transactions' && (() => {
+        const filteredTransactions = transactions.filter((tx) => {
+          const matchesSearch = !searchQuery || tx.description.toLowerCase().includes(searchQuery.toLowerCase());
+          const matchesCat = filterCategory === 'ALL' || tx.category === filterCategory;
+          return matchesSearch && matchesCat;
+        });
+
+        const exportCsv = () => {
+          const rows = [['Date', 'Description', 'Category', 'Amount'], ...filteredTransactions.map((t) => [t.date, `"${t.description.replace(/"/g, '""')}"`, t.category, t.amount])];
+          const csv = rows.map((r) => r.join(',')).join('\n');
+          const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `transactions_${new Date().toISOString().split('T')[0]}.csv`;
+          a.click();
+          URL.revokeObjectURL(url);
+        };
+
+        return (
         <Card title="Recent Transactions">
+          <div className="flex flex-col sm:flex-row gap-3 mb-4">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search merchant or description..."
+                className="w-full pl-9 pr-4 py-2 text-sm border border-gray-200 rounded-lg focus:ring-2 focus:ring-emerald-500/20 outline-none"
+              />
+            </div>
+            <select
+              value={filterCategory}
+              onChange={(e) => setFilterCategory(e.target.value)}
+              className="px-3 py-2 text-sm border border-gray-200 rounded-lg bg-white"
+            >
+              <option value="ALL">All Categories</option>
+              {CATEGORIES.map((cat) => (
+                <option key={cat} value={cat}>{cat}</option>
+              ))}
+            </select>
+            <button
+              onClick={exportCsv}
+              className="inline-flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
+            >
+              <Download className="w-4 h-4" /> Export CSV
+            </button>
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
@@ -382,7 +431,7 @@ const BudgetAnalyzer: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
-                {transactions.map(tx => (
+                {filteredTransactions.map(tx => (
                   <tr key={tx.id} className="border-b border-gray-100 hover:bg-gray-50 transition-colors">
                     <td className="py-3 px-4 text-sm text-gray-500">{new Date(tx.date).toLocaleDateString()}</td>
                     <td className="py-3 px-4 text-sm font-medium text-gray-900">{tx.description}</td>
@@ -399,22 +448,24 @@ const BudgetAnalyzer: React.FC = () => {
                     </td>
                   </tr>
                 ))}
-                {transactions.length === 0 && (
+                {filteredTransactions.length === 0 && (
                   <tr>
-                    <td colSpan={5} className="py-8 text-center text-gray-500">No transactions recorded yet.</td>
+                    <td colSpan={5} className="py-8 text-center text-gray-500">No matching transactions found.</td>
                   </tr>
                 )}
               </tbody>
             </table>
           </div>
         </Card>
-      )}
+        );
+      })()}
 
       {activeTab === 'budgets' && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {budgets.map(budget => {
-            const spent = transactions.filter(tx => tx.category === budget.category).reduce((sum, tx) => sum + parseFloat(tx.amount), 0);
-            const limit = parseFloat(budget.limit);
+            const txSpent = transactions.filter(tx => tx.category === budget.category).reduce((sum, tx) => sum + (parseFloat(tx.amount) || 0), 0);
+            const spent = budget.category === 'Housing' ? txSpent + totalMortgagePayment : txSpent;
+            const limit = parseFloat(budget.limit) || 0;
             const percent = limit > 0 ? Math.min(100, (spent / limit) * 100) : 0;
             const isOver = spent > limit;
             

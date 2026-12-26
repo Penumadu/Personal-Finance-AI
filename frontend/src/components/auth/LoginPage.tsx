@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, signInAnonymously } from 'firebase/auth';
-import { auth } from '../../lib/firebase';
-import { DollarSign, Mail, Lock, ArrowRight, Github } from 'lucide-react';
+import { auth, isFirebaseConfigured } from '../../lib/firebase';
+import { useAuth } from '../../context/AuthContext';
+import { DollarSign, Mail, Lock, ArrowRight } from 'lucide-react';
 
 const LoginPage: React.FC = () => {
+  const { loginAsLocalGuest } = useAuth();
   const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -13,6 +15,10 @@ const LoginPage: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    if (!auth || !isFirebaseConfigured) {
+      setError('Firebase is not configured. Use "Guest" below to explore the app.');
+      return;
+    }
     setLoading(true);
     try {
       if (isLogin) {
@@ -28,6 +34,10 @@ const LoginPage: React.FC = () => {
   };
 
   const handleGoogleSignIn = async () => {
+    if (!auth || !isFirebaseConfigured) {
+      setError('Firebase is not configured. Use "Guest" below to explore the app.');
+      return;
+    }
     const provider = new GoogleAuthProvider();
     try {
       await signInWithPopup(auth, provider);
@@ -40,9 +50,14 @@ const LoginPage: React.FC = () => {
     setLoading(true);
     setError('');
     try {
-      await signInAnonymously(auth);
-    } catch (err: any) {
-      setError(err.message);
+      if (auth && isFirebaseConfigured) {
+        await signInAnonymously(auth);
+      } else {
+        loginAsLocalGuest();
+      }
+    } catch {
+      // Fallback to local guest mode if Firebase anonymous auth is disabled
+      loginAsLocalGuest();
     } finally {
       setLoading(false);
     }

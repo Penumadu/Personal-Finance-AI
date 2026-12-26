@@ -1,50 +1,88 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { Target, DollarSign, TrendingUp, Calendar, Plus, Trophy, X } from 'lucide-react';
 import Card from './ui/Card';
-import { db } from '../lib/firebase';
-import { collection, addDoc, query, where, onSnapshot, deleteDoc, doc } from 'firebase/firestore';
-import { useAuth } from '../context/AuthContext';
-import { SAMPLE_DEBTS } from '../lib/sampleData';
+import { useFinance, DebtItem } from '../context/FinanceContext';
 
-interface Debt {
-  id: string;
-  name: string;
-  balance: string;
-  interest_rate: string;
-  minimum_payment: string;
-}
+type Debt = DebtItem;
 
-const DebtPayoffPlanner: React.FC = () => {
-  const { user } = useAuth();
-  const [debts, setDebts] = useState<Debt[]>([]);
-  const [loading, setLoading] = useState(true);
+const simulatePayoff = (debts: Debt[], monthlyBudget: number, strategy: 'avalanche' | 'snowball') => {
+  const sortedDebts = [...debts].sort((a, b) => {
+    if (strategy === 'avalanche') {
+      return (parseFloat(b.interest_rate) || 0) - (parseFloat(a.interest_rate) || 0);
+    }
+    return (parseFloat(a.balance) || 0) - (parseFloat(b.balance) || 0);
+  });
 
-  useEffect(() => {
-    if (!user) return;
+  const balances = sortedDebts.map((d) => parseFloat(d.balance) || 0);
+  const rates = sortedDebts.map((d) => (parseFloat(d.interest_rate) || 0) / 100 / 12);
+  const minPayments = sortedDebts.map((d) => parseFloat(d.minimum_payment) || 0);
+  const totalMin = minPayments.reduce((s, p) => s + p, 0);
+  const effectiveBudget = Math.max(monthlyBudget, totalMin);
 
-    if (user.isAnonymous) {
-      setDebts(SAMPLE_DEBTS);
-      setLoading(false);
-      return;
+  let month = 0;
+  let totalInterest = 0;
+  const projections: { month: number; total: number }[] = [
+    { month: 0, total: Math.round(balances.reduce((a, b) => a + b, 0)) },
+  ];
+  const milestones: { month: number; celebration: string }[] = [];
+
+  while (balances.some((b) => b > 0.01) && month < 360) {
+    month++;
+    // 1. Accrue interest
+    for (let i = 0; i < balances.length; i++) {
+      if (balances[i] <= 0) continue;
+      const interest = balances[i] * rates[i];
+      totalInterest += interest;
+      balances[i] += interest;
     }
 
-    const q = query(
-      collection(db, 'debts'),
-      where('userId', '==', user.uid)
-    );
+    // 2. Pay minimums on all active debts first
+    let remainingBudget = effectiveBudget;
+    for (let i = 0; i < balances.length; i++) {
+      if (balances[i] <= 0) continue;
+      const pay = Math.min(minPayments[i], balances[i], remainingBudget);
+      balances[i] -= pay;
+      remainingBudget -= pay;
+      if (balances[i] <= 0.01) {
+        balances[i] = 0;
+        milestones.push({ month, celebration: `${sortedDebts[i].name} paid off!` });
+      }
+    }
 
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const debtData = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      })) as any[];
-      setDebts(debtData);
-      setLoading(false);
-    });
+    // 3. Roll over all extra/freed budget into the top-priority active debt(s)
+    for (let i = 0; i < balances.length && remainingBudget > 0.01; i++) {
+      if (balances[i] <= 0) continue;
+      const extraPay = Math.min(balances[i], remainingBudget);
+      balances[i] -= extraPay;
+      remainingBudget -= extraPay;
+      if (balances[i] <= 0.01) {
+        balances[i] = 0;
+        milestones.push({ month, celebration: `${sortedDebts[i].name} paid off!` });
+      }
+    }
 
-    return unsubscribe;
-  }, [user]);
+    if (month % 3 === 0 || balances.every((b) => b <= 0)) {
+      projections.push({ month, total: Math.round(balances.reduce((a, b) => a + b, 0)) });
+    }
+  }
+
+  const payoffDate = new Date();
+  payoffDate.setMonth(payoffDate.getMonth() + month);
+
+  return {
+    strategy,
+    months_to_payoff: month,
+    total_interest: Math.round(totalInterest),
+    payoff_date: payoffDate.toLocaleDateString('en-US', { year: 'numeric', month: 'long' }),
+    order: sortedDebts,
+    milestones,
+    projections,
+  };
+};
+
+const DebtPayoffPlanner: React.FC = () => {
+  const { debts, addDebt: addDebtToStore, removeDebt: removeDebtFromStore } = useFinance();
 
   const [monthlyBudget, setMonthlyBudget] = useState('800');
   const [strategy, setStrategy] = useState<'avalanche' | 'snowball'>('avalanche');
@@ -56,106 +94,41 @@ const DebtPayoffPlanner: React.FC = () => {
   });
 
   const calculatePayoff = () => {
-    const sortedDebts = [...debts].sort((a, b) => {
-      if (strategy === 'avalanche') {
-        return parseFloat(b.interest_rate) - parseFloat(a.interest_rate);
-      } else {
-        return parseFloat(a.balance) - parseFloat(b.balance);
-      }
-    });
-
-    const balances = sortedDebts.map(d => parseFloat(d.balance));
-    const rates = sortedDebts.map(d => parseFloat(d.interest_rate) / 100 / 12);
-    const payments = sortedDebts.map(d => parseFloat(d.minimum_payment));
-    const budget = parseFloat(monthlyBudget);
-    
-    let month = 0;
-    let totalInterest = 0;
-    const projections = [];
-    
-    while (balances.some(b => b > 0) && month < 360) {
-      month++;
-      for (let i = 0; i < balances.length; i++) {
-        if (balances[i] <= 0) continue;
-        const interest = balances[i] * rates[i];
-        totalInterest += interest;
-        balances[i] += interest;
-        let payment = payments[i];
-        if (i === 0) {
-          payment += Math.min(budget - payments.reduce((s, p, idx) => idx > 0 ? s + p : s, 0), budget * 0.5);
-        }
-        payment = Math.min(payment, balances[i]);
-        balances[i] -= payment;
-      }
-      if (month % 6 === 0) {
-        projections.push({ month, total: Math.round(balances.reduce((a, b) => a + b, 0)) });
-      }
-    }
-
-    const payoffDate = new Date();
-    payoffDate.setMonth(payoffDate.getMonth() + month);
-
-    const milestones = [];
-    const originalBalances = sortedDebts.map(d => parseFloat(d.balance));
-    let runningBalances = [...originalBalances];
-    
-    for (let m = 1; m <= month && milestones.length < 5; m++) {
-      for (let i = 0; i < runningBalances.length; i++) {
-        if (runningBalances[i] > 0) {
-          runningBalances[i] -= payments[i];
-          if (runningBalances[i] <= 0 && originalBalances[i] > 0) {
-            milestones.push({ month: m, celebration: `${sortedDebts[i].name} paid off!` });
-          }
-        }
-      }
-    }
-
+    if (debts.length === 0) return;
+    const budget = parseFloat(monthlyBudget) || 0;
+    const primary = simulatePayoff(debts, budget, strategy);
+    const otherStrategy = strategy === 'avalanche' ? 'snowball' : 'avalanche';
+    const comparison = simulatePayoff(debts, budget, otherStrategy);
     setResult({
-      strategy,
-      months_to_payoff: month,
-      total_interest: Math.round(totalInterest),
-      payoff_date: payoffDate.toLocaleDateString('en-US', { year: 'numeric', month: 'long' }),
-      order: sortedDebts,
-      milestones,
-      projections
+      ...primary,
+      comparisonInterestDiff: comparison.total_interest - primary.total_interest,
+      comparisonMonthsDiff: comparison.months_to_payoff - primary.months_to_payoff,
+      otherStrategy,
     });
   };
 
   const addDebt = async () => {
-    if (newDebt.name && newDebt.balance && user) {
-      if (user.isAnonymous) {
-        const id = Math.random().toString(36).substring(7);
-        setDebts([...debts, { ...newDebt, id }]);
-        setNewDebt({ id: '', name: '', balance: '', interest_rate: '', minimum_payment: '' });
-        setShowAddModal(false);
-        return;
-      }
-
+    if (newDebt.name && newDebt.balance) {
       try {
-        await addDoc(collection(db, 'debts'), {
-          ...newDebt,
-          userId: user.uid,
-          createdAt: new Date().toISOString()
+        await addDebtToStore({
+          name: newDebt.name,
+          balance: newDebt.balance,
+          interest_rate: newDebt.interest_rate || '0',
+          minimum_payment: newDebt.minimum_payment || '50',
         });
         setNewDebt({ id: '', name: '', balance: '', interest_rate: '', minimum_payment: '' });
         setShowAddModal(false);
       } catch (error) {
         console.error("Error adding debt: ", error);
-        alert("Failed to add debt. " + (user.isAnonymous ? "Guest mode issue." : "Check permissions."));
+        alert("Failed to add debt.");
       }
     }
   };
 
   const removeDebt = async (id: string) => {
     if (!confirm('Are you sure you want to delete this debt?')) return;
-    
-    if (user?.isAnonymous) {
-      setDebts(debts.filter(d => d.id !== id));
-      return;
-    }
-
     try {
-      await deleteDoc(doc(db, 'debts', id));
+      await removeDebtFromStore(id);
     } catch (error) {
       console.error("Error removing debt: ", error);
     }
@@ -234,6 +207,13 @@ const DebtPayoffPlanner: React.FC = () => {
                   <div className="text-center">
                     <p className="text-sm text-red-600 font-medium">Total Interest</p>
                     <p className="text-xl font-bold text-red-900 mt-1">${result.total_interest.toLocaleString()}</p>
+                    {result.comparisonInterestDiff !== 0 && (
+                      <p className={`text-xs mt-1 font-medium ${result.comparisonInterestDiff > 0 ? 'text-emerald-700' : 'text-amber-700'}`}>
+                        {result.comparisonInterestDiff > 0
+                          ? `Saves $${result.comparisonInterestDiff.toLocaleString()} vs ${result.otherStrategy}`
+                          : `Costs $${Math.abs(result.comparisonInterestDiff).toLocaleString()} more vs ${result.otherStrategy}`}
+                      </p>
+                    )}
                   </div>
                 </Card>
               </div>

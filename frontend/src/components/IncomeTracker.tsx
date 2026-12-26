@@ -1,19 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
-import { DollarSign, Plus, Trash2, TrendingUp, Calendar, PiggyBank, X } from 'lucide-react';
+import { DollarSign, Plus, Trash2, TrendingUp, Calendar, PiggyBank } from 'lucide-react';
 import Card from './ui/Card';
-import { db } from '../lib/firebase';
-import { collection, addDoc, query, where, onSnapshot, deleteDoc, doc } from 'firebase/firestore';
-import { useAuth } from '../context/AuthContext';
-import { SAMPLE_INCOME } from '../lib/sampleData';
+import { useFinance, IncomeItem } from '../context/FinanceContext';
 
-interface IncomeSource {
-  id: string;
-  source_type: string;
-  source_name: string;
-  amount: string;
-  frequency: string;
-}
+type IncomeSource = IncomeItem;
 
 const typeColors: Record<string, string> = {
   salary: '#3B82F6',
@@ -33,36 +24,9 @@ const frequencyMultipliers: Record<string, number> = {
 };
 
 const IncomeTracker: React.FC = () => {
-  const { user } = useAuth();
-  const [sources, setSources] = useState<IncomeSource[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { income: sources, addIncome, removeIncome } = useFinance();
 
-  useEffect(() => {
-    if (!user) return;
-
-    if (user.isAnonymous) {
-      setSources(SAMPLE_INCOME);
-      setLoading(false);
-      return;
-    }
-
-    const q = query(
-      collection(db, 'income_sources'),
-      where('userId', '==', user.uid)
-    );
-
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const sourceData = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      })) as any[];
-      setSources(sourceData);
-      setLoading(false);
-    });
-
-    return unsubscribe;
-  }, [user]);
-
+  const [effectiveTaxRate, setEffectiveTaxRate] = useState(26);
   const [showAddModal, setShowAddModal] = useState(false);
   const [newSource, setNewSource] = useState<IncomeSource>({
     id: '',
@@ -104,41 +68,23 @@ const IncomeTracker: React.FC = () => {
   };
 
   const addSource = async () => {
-    if (newSource.source_name && newSource.amount && user) {
-      if (user.isAnonymous) {
-        const id = Math.random().toString(36).substring(7);
-        setSources([...sources, { ...newSource, id }]);
-        setNewSource({ id: '', source_type: 'salary', source_name: '', amount: '', frequency: 'monthly' });
-        setShowAddModal(false);
-        return;
-      }
-      
+    if (newSource.source_name && newSource.amount) {
       try {
-        const { id, ...sourceData } = newSource;
-        await addDoc(collection(db, 'income_sources'), {
-          ...sourceData,
-          userId: user.uid,
-          createdAt: new Date().toISOString()
-        });
+        const { id: _id, ...sourceData } = newSource;
+        await addIncome(sourceData);
         setNewSource({ id: '', source_type: 'salary', source_name: '', amount: '', frequency: 'monthly' });
         setShowAddModal(false);
       } catch (error) {
         console.error("Error adding income source: ", error);
-        alert("Failed to add income source. " + (user.isAnonymous ? "Guest mode issue." : "Check permissions."));
+        alert("Failed to add income source.");
       }
     }
   };
 
   const removeSource = async (id: string) => {
     if (!confirm('Are you sure you want to delete this income source?')) return;
-    
-    if (user?.isAnonymous) {
-      setSources(sources.filter(s => s.id !== id));
-      return;
-    }
-
     try {
-      await deleteDoc(doc(db, 'income_sources', id));
+      await removeIncome(id);
     } catch (error) {
       console.error("Error removing income source: ", error);
     }
@@ -192,10 +138,43 @@ const IncomeTracker: React.FC = () => {
           <div className="text-center">
             <TrendingUp className="w-6 h-6 sm:w-8 sm:h-8 mx-auto mb-2 text-orange-600" />
             <p className="text-[10px] sm:text-sm text-orange-600 font-medium uppercase tracking-wider">Avg/Source</p>
-            <p className="text-lg sm:text-2xl font-bold text-orange-900 mt-1">${(totalMonthly / sources.length || 0).toFixed(0)}</p>
+            <p className="text-lg sm:text-2xl font-bold text-orange-900 mt-1">${(sources.length > 0 ? totalMonthly / sources.length : 0).toFixed(0)}</p>
           </div>
         </Card>
       </div>
+
+      {/* After-Tax Take-Home Pay Estimator */}
+      <Card title="After-Tax Take-Home Pay Estimator" subtitle="Adjust effective tax rate (Federal + Provincial/State + CPP/EI)">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-center">
+          <div>
+            <div className="flex justify-between text-sm mb-2">
+              <span className="font-medium text-gray-700">Effective Tax Rate</span>
+              <span className="font-bold text-blue-600">{effectiveTaxRate}%</span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={50}
+              step={1}
+              value={effectiveTaxRate}
+              onChange={(e) => setEffectiveTaxRate(Number(e.target.value))}
+              className="w-full accent-blue-600"
+            />
+          </div>
+          <div className="p-4 bg-emerald-50 rounded-xl text-center">
+            <p className="text-xs text-emerald-600 font-medium uppercase">Est. Net Monthly</p>
+            <p className="text-2xl font-bold text-emerald-900 mt-1">
+              ${Math.round(totalMonthly * (1 - effectiveTaxRate / 100)).toLocaleString()}
+            </p>
+          </div>
+          <div className="p-4 bg-blue-50 rounded-xl text-center">
+            <p className="text-xs text-blue-600 font-medium uppercase">Est. Net Annual</p>
+            <p className="text-2xl font-bold text-blue-900 mt-1">
+              ${Math.round(totalAnnual * (1 - effectiveTaxRate / 100)).toLocaleString()}
+            </p>
+          </div>
+        </div>
+      </Card>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Income Trend Chart */}

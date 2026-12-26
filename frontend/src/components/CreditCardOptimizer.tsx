@@ -2,10 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
 import { CreditCard, ArrowUpRight, Zap, Target, Plus, X } from 'lucide-react';
 import Card from './ui/Card';
-import { db } from '../lib/firebase';
-import { collection, addDoc, query, where, onSnapshot, deleteDoc, doc } from 'firebase/firestore';
-import { useAuth } from '../context/AuthContext';
-import { SAMPLE_CREDIT_CARDS } from '../lib/sampleData';
+import { useFinance } from '../context/FinanceContext';
 
 interface CardData {
   card_name: string;
@@ -17,92 +14,71 @@ interface CardData {
 const COLORS = ['#EF4444', '#F59E0B', '#10B981', '#3B82F6', '#8B5CF6', '#EC4899'];
 
 const CreditCardOptimizer: React.FC = () => {
-  const { user } = useAuth();
-  const [cards, setCards] = useState<CardData[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    if (!user) return;
-
-    if (user.isAnonymous) {
-      setCards(SAMPLE_CREDIT_CARDS);
-      setLoading(false);
-      return;
-    }
-
-    const q = query(
-      collection(db, 'credit_cards'),
-      where('userId', '==', user.uid)
-    );
-
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const cardData = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      })) as any[];
-      setCards(cardData);
-      setLoading(false);
-    });
-
-    return unsubscribe;
-  }, [user]);
+  const { creditCards: cards, addCreditCard, removeCreditCard } = useFinance();
   
-  const [activeTab, setActiveTab] = useState<'cards' | 'optimize' | 'transfer'>('cards');
+  const [activeTab, setActiveTab] = useState<'cards' | 'optimize' | 'transfer' | 'rewards'>('cards');
   const [optimizationResult, setOptimizationResult] = useState<any>(null);
   const [balanceTransferResult, setBalanceTransferResult] = useState<any>(null);
+  const [rewardsForm, setRewardsForm] = useState({ monthly_spending: '2500', rewards_rate: '2.0', annual_fee: '120' });
   
   const [showAddCard, setShowAddCard] = useState(false);
   const [newCard, setNewCard] = useState<CardData>({ card_name: '', balance: '', apr: '', credit_limit: '' });
   const [optimizeForm, setOptimizeForm] = useState({ total_debt: '9500', monthly_payment: '500', credit_score: '720' });
   const [transferForm, setTransferForm] = useState({ current_balance: '5000', current_apr: '24.99', promo_apr: '0', promo_months: '18', transfer_fee: '3' });
 
-  const handleAddCard = async () => {
-    if (!newCard.card_name || !user) return;
-    
-    if (user.isAnonymous) {
-      const id = Math.random().toString(36).substring(7);
-      setCards([...cards, { ...newCard, id } as any]);
-      setShowAddCard(false);
-      setNewCard({ card_name: '', balance: '', apr: '', credit_limit: '' });
-      return;
-    }
+  const totalDebt = cards.reduce((sum, c) => sum + (parseFloat(c.balance) || 0), 0);
+  const totalLimit = cards.reduce((sum, c) => sum + (parseFloat(c.credit_limit) || 0), 0);
+  const weightedAvgApr = totalDebt > 0
+    ? cards.reduce((sum, c) => sum + (parseFloat(c.apr) || 0) * (parseFloat(c.balance) || 0), 0) / totalDebt
+    : (cards.length > 0 ? cards.reduce((sum, c) => sum + (parseFloat(c.apr) || 0), 0) / cards.length : 0);
 
+  useEffect(() => {
+    if (totalDebt > 0) {
+      setOptimizeForm((prev) => ({ ...prev, total_debt: Math.round(totalDebt).toString() }));
+    }
+  }, [totalDebt]);
+
+  const handleAddCard = async () => {
+    if (!newCard.card_name) return;
     try {
-      await addDoc(collection(db, 'credit_cards'), {
-        ...newCard,
-        userId: user.uid,
-        createdAt: new Date().toISOString()
+      await addCreditCard({
+        card_name: newCard.card_name,
+        balance: newCard.balance || '0',
+        apr: newCard.apr || '19.99',
+        credit_limit: newCard.credit_limit || '5000',
       });
       setShowAddCard(false);
       setNewCard({ card_name: '', balance: '', apr: '', credit_limit: '' });
     } catch (error) {
       console.error("Error adding card: ", error);
-      alert("Failed to add card. " + (user.isAnonymous ? "Guest mode issue." : "Check permissions."));
+      alert("Failed to add card.");
     }
   };
 
   const removeCard = async (id: string) => {
     if (!confirm('Are you sure you want to delete this card?')) return;
-    
-    if (user?.isAnonymous) {
-      setCards(cards.filter((c: any) => c.id !== id));
-      return;
-    }
-
     try {
-      await deleteDoc(doc(db, 'credit_cards', id));
+      await removeCreditCard(id);
     } catch (error) {
       console.error("Error removing card: ", error);
     }
   };
 
   const optimizeCards = () => {
+    const debt = parseFloat(optimizeForm.total_debt) || 0;
+    const score = parseInt(optimizeForm.credit_score) || 700;
+    const apr = weightedAvgApr || 20.99;
+    const monthlyInterest = (debt * apr / 100) / 12;
+    const transferSavings = Math.max(0, Math.round(monthlyInterest * 18 - debt * 0.03));
+    const rateNegSavings = Math.round(debt * (score >= 720 ? 0.05 : 0.03));
+    const utilization = totalLimit > 0 ? (totalDebt / totalLimit) * 100 : 0;
+
     setOptimizationResult({
-      current_state: { total_debt: parseFloat(optimizeForm.total_debt), average_apr: 22.5, monthly_interest: (parseFloat(optimizeForm.total_debt) * 22.5) / 100 / 12 },
+      current_state: { total_debt: debt, average_apr: apr, monthly_interest: monthlyInterest },
       recommendations: [
-        { type: 'balance_transfer', title: 'Balance Transfer', description: 'Transfer to 0% APR card for 18 months', savings: 3200, icon: 'transfer' },
-        { type: 'rate_negotiation', title: 'Negotiate Rate', description: 'Call issuer to lower your APR', savings: 1500, icon: 'phone' },
-        { type: 'avalanche', title: 'Use Avalanche Method', description: 'Pay highest APR first for maximum savings', savings: 800, icon: 'fire' }
+        { type: 'balance_transfer', title: '0% Promo Balance Transfer', description: `Transfer $${debt.toLocaleString()} to a 0% APR card for 18 months (3% fee)`, savings: transferSavings, icon: 'transfer' },
+        { type: 'rate_negotiation', title: 'Negotiate Lower APR', description: `With a ${score} credit score, request a ${score >= 720 ? '4–6%' : '2–3%'} APR reduction`, savings: rateNegSavings, icon: 'phone' },
+        { type: 'avalanche', title: 'Avalanche Payoff Order', description: utilization > 30 ? `Focus on lowering utilization from ${utilization.toFixed(0)}% below 30%` : 'Pay highest APR card first for maximum interest savings', savings: Math.round(debt * 0.08), icon: 'fire' }
       ],
       action_plan: [
         { step: 1, action: 'Apply for balance transfer card', impact: 'high' },
@@ -113,11 +89,11 @@ const CreditCardOptimizer: React.FC = () => {
   };
 
   const calculateBalanceTransfer = () => {
-    const balance = parseFloat(transferForm.current_balance);
-    const currentApr = parseFloat(transferForm.current_apr);
-    const promoApr = parseFloat(transferForm.promo_apr);
-    const promoMonths = parseInt(transferForm.promo_months);
-    const fee = parseFloat(transferForm.transfer_fee);
+    const balance = parseFloat(transferForm.current_balance) || 0;
+    const currentApr = parseFloat(transferForm.current_apr) || 0;
+    const promoApr = parseFloat(transferForm.promo_apr) || 0;
+    const promoMonths = parseInt(transferForm.promo_months) || 12;
+    const fee = parseFloat(transferForm.transfer_fee) || 0;
 
     const currentMonthlyInterest = (balance * currentApr / 100) / 12;
     const promoMonthlyInterest = promoApr === 0 ? 0 : (balance * promoApr / 100) / 12;
@@ -127,10 +103,9 @@ const CreditCardOptimizer: React.FC = () => {
     setBalanceTransferResult({ current_balance: balance, current_monthly_interest: currentMonthlyInterest, promo_monthly_interest: promoMonthlyInterest, transfer_fee: feeAmount, total_savings: savings, recommendation: savings > 500 ? 'Recommended' : 'Consider alternatives' });
   };
 
-  const getCardsPieData = () => cards.map(card => ({ name: card.card_name, value: parseFloat(card.balance) }));
+  const getCardsPieData = () => cards.map(card => ({ name: card.card_name, value: parseFloat(card.balance) || 0 })).filter(c => c.value > 0);
 
-  const totalDebt = cards.reduce((sum, c) => sum + parseFloat(c.balance || '0'), 0);
-  const avgApr = cards.length > 0 ? cards.reduce((sum, c) => sum + parseFloat(c.apr || '0'), 0) / cards.length : 0;
+  const avgApr = weightedAvgApr;
 
   return (
     <div className="space-y-6">
@@ -147,9 +122,9 @@ const CreditCardOptimizer: React.FC = () => {
       </div>
 
       <div className="flex gap-2 sm:gap-4 border-b border-gray-200 pb-2 overflow-x-auto no-scrollbar whitespace-nowrap">
-        {['cards', 'optimize', 'transfer'].map(tab => (
+        {['cards', 'optimize', 'transfer', 'rewards'].map(tab => (
           <button key={tab} onClick={() => setActiveTab(tab as any)} className={`px-3 sm:px-4 py-2 rounded-lg text-sm sm:text-base font-medium transition-colors capitalize ${activeTab === tab ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}>
-            {tab === 'transfer' ? 'Balance Transfer' : tab}
+            {tab === 'transfer' ? 'Balance Transfer' : tab === 'rewards' ? 'Rewards & Fee' : tab}
           </button>
         ))}
       </div>
@@ -158,8 +133,10 @@ const CreditCardOptimizer: React.FC = () => {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <Card title="Your Credit Cards" className="lg:col-span-2">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {cards.map((card: any, index) => {
-                const utilization = (parseFloat(card.balance) / parseFloat(card.credit_limit)) * 100;
+              {cards.map((card: any) => {
+                const limit = parseFloat(card.credit_limit) || 0;
+                const bal = parseFloat(card.balance) || 0;
+                const utilization = limit > 0 ? (bal / limit) * 100 : 0;
                 return (
                   <div key={card.id} className="p-4 bg-gradient-to-r from-gray-50 to-gray-100 rounded-lg border border-gray-200 relative group">
                     <button onClick={() => removeCard(card.id)} className="absolute top-2 right-2 p-1 text-gray-400 hover:text-red-600 opacity-0 group-hover:opacity-100 transition-opacity"><X className="w-4 h-4" /></button>
@@ -221,9 +198,10 @@ const CreditCardOptimizer: React.FC = () => {
 
           <div className="space-y-4">
             <Card title="Summary">
-              <div className="grid grid-cols-2 gap-4">
-                <div className="p-4 bg-red-50 rounded-lg text-center"><p className="text-sm text-red-600 font-medium">Total Debt</p><p className="text-2xl font-bold text-red-900">${totalDebt.toLocaleString()}</p></div>
-                <div className="p-4 bg-blue-50 rounded-lg text-center"><p className="text-sm text-blue-600 font-medium">Avg APR</p><p className="text-2xl font-bold text-blue-900">{avgApr.toFixed(1)}%</p></div>
+              <div className="grid grid-cols-3 gap-3">
+                <div className="p-3 bg-red-50 rounded-lg text-center"><p className="text-xs text-red-600 font-medium">Total Debt</p><p className="text-lg font-bold text-red-900">${totalDebt.toLocaleString()}</p></div>
+                <div className="p-3 bg-blue-50 rounded-lg text-center"><p className="text-xs text-blue-600 font-medium">Avg APR</p><p className="text-lg font-bold text-blue-900">{avgApr.toFixed(1)}%</p></div>
+                <div className="p-3 bg-amber-50 rounded-lg text-center"><p className="text-xs text-amber-600 font-medium">Utilization</p><p className="text-lg font-bold text-amber-900">{(totalLimit > 0 ? (totalDebt / totalLimit) * 100 : 0).toFixed(0)}%</p></div>
               </div>
             </Card>
             <Card title="Debt Distribution">
@@ -303,6 +281,58 @@ const CreditCardOptimizer: React.FC = () => {
           )}
         </div>
       )}
+
+      {activeTab === 'rewards' && (() => {
+        const monthlySpend = parseFloat(rewardsForm.monthly_spending) || 0;
+        const rate = parseFloat(rewardsForm.rewards_rate) || 0;
+        const fee = parseFloat(rewardsForm.annual_fee) || 0;
+        const annualSpend = monthlySpend * 12;
+        const grossRewards = annualSpend * (rate / 100);
+        const netRewards = grossRewards - fee;
+        const breakEvenMonthly = rate > 0 ? (fee / (rate / 100)) / 12 : 0;
+
+        return (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <Card title="Rewards & Annual Fee Calculator">
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Monthly Card Spending ($)</label>
+                  <input type="number" value={rewardsForm.monthly_spending} onChange={e => setRewardsForm({ ...rewardsForm, monthly_spending: e.target.value })} className="w-full px-4 py-2 border border-gray-300 rounded-lg" />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Effective Rewards Rate (%)</label>
+                  <input type="number" step="0.1" value={rewardsForm.rewards_rate} onChange={e => setRewardsForm({ ...rewardsForm, rewards_rate: e.target.value })} className="w-full px-4 py-2 border border-gray-300 rounded-lg" />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">Annual Card Fee ($)</label>
+                  <input type="number" value={rewardsForm.annual_fee} onChange={e => setRewardsForm({ ...rewardsForm, annual_fee: e.target.value })} className="w-full px-4 py-2 border border-gray-300 rounded-lg" />
+                </div>
+              </div>
+            </Card>
+            <Card title="Annual Rewards Value">
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="p-4 bg-blue-50 rounded-lg">
+                    <p className="text-xs text-blue-600 font-medium uppercase">Gross Annual Rewards</p>
+                    <p className="text-2xl font-bold text-blue-900 mt-1">${grossRewards.toFixed(0)}</p>
+                  </div>
+                  <div className={`p-4 rounded-lg ${netRewards >= 0 ? 'bg-emerald-50' : 'bg-red-50'}`}>
+                    <p className={`text-xs font-medium uppercase ${netRewards >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>Net Annual Value</p>
+                    <p className={`text-2xl font-bold mt-1 ${netRewards >= 0 ? 'text-emerald-900' : 'text-red-900'}`}>${netRewards.toFixed(0)}</p>
+                  </div>
+                </div>
+                <div className="p-4 bg-gray-50 rounded-lg">
+                  <p className="text-sm text-gray-600">Break-Even Monthly Spend to Cover Annual Fee</p>
+                  <p className="text-xl font-bold text-gray-900 mt-1">${breakEvenMonthly.toFixed(0)}/month</p>
+                </div>
+                <div className={`p-3 rounded-lg text-center text-sm font-semibold ${netRewards > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                  {netRewards > 0 ? 'Worth keeping — rewards exceed annual fee' : 'Consider a no-annual-fee card'}
+                </div>
+              </div>
+            </Card>
+          </div>
+        );
+      })()}
     </div>
   );
 };
