@@ -1,8 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { MessageSquare, X, Send, Sparkles, ArrowRight, Loader2 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
-import { getMonthlyIncome, getMonthlyExpenses } from '../lib/financeMath';
-import type { Page } from './AIInsights';
+import { calculateFamilyCashFlow, getMortgageSnapshotAsOf, formatMoney } from '../lib/financeMath';
+import type { Page } from '../types';
 
 interface ChatMessage {
   id: string;
@@ -26,7 +26,7 @@ const QUICK_PROMPTS = [
 ];
 
 const AIChatAssistant: React.FC<AIChatAssistantProps> = ({ onNavigate }) => {
-  const { investments, income, creditCards, debts, mortgages, transactions, budgets, preferences } = useFinance();
+  const { investments, income, creditCards, debts, mortgages, recurringBills, transactions, budgets, preferences } = useFinance();
   const [isOpen, setIsOpen] = useState(false);
   const [input, setInput] = useState('');
   const [isThinking, setIsThinking] = useState(false);
@@ -46,6 +46,9 @@ const AIChatAssistant: React.FC<AIChatAssistantProps> = ({ onNavigate }) => {
 
   const inferAction = (question: string): { actionLabel?: string; actionPage?: Page } => {
     const q = question.toLowerCase();
+    if (q.includes('summary') || q.includes('deficit') || q.includes('shortfall') || q.includes('surplus') || q.includes('family')) {
+      return { actionLabel: 'Open Full Family Summary', actionPage: 'summary' };
+    }
     if (q.includes('mortgage') || q.includes('refinance') || q.includes('house')) {
       return { actionLabel: 'Open Mortgage Analyzer', actionPage: 'mortgage' };
     }
@@ -72,25 +75,45 @@ const AIChatAssistant: React.FC<AIChatAssistantProps> = ({ onNavigate }) => {
 
   const buildPortfolioSnapshot = () => {
     const totalInvestments = investments.reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
-    const totalPropValue = mortgages.reduce((s, m) => s + (parseFloat(m.propertyValue) || 0), 0);
+    const mortgageSnaps = mortgages.map((m) => ({ m, snap: getMortgageSnapshotAsOf(m) }));
+    const totalPropValue = mortgageSnaps.reduce((s, x) => s + x.snap.propertyValue, 0);
     const totalAssets = totalInvestments + totalPropValue;
     const ccDebt = creditCards.reduce((s, c) => s + (parseFloat(c.balance) || 0), 0);
     const loanDebt = debts.reduce((s, d) => s + (parseFloat(d.balance) || 0), 0);
-    const mortDebt = mortgages.reduce((s, m) => s + (parseFloat(m.currentBalance) || 0), 0);
+    const mortDebt = mortgageSnaps.reduce((s, x) => s + x.snap.liveBalance, 0);
     const totalDebts = ccDebt + loanDebt + mortDebt;
-    const monthlyIncome = getMonthlyIncome(income);
-    const outflows = getMonthlyExpenses(transactions, mortgages, debts, creditCards, budgets);
+    const liquidSavings = investments.filter((i) => i.type === 'savings').reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
+    const cf = calculateFamilyCashFlow({
+      income,
+      mortgages,
+      recurringBills,
+      transactions,
+      debts,
+      creditCards,
+      effectiveTaxRate: preferences.effectiveTaxRate,
+      useNetIncome: preferences.useNetIncome,
+      liquidSavings,
+    });
 
     return {
       currency: preferences.currency,
+      household_name: preferences.householdName,
       net_worth: Math.round(totalAssets - totalDebts),
       total_assets: Math.round(totalAssets),
       total_liabilities: Math.round(totalDebts),
-      monthly_gross_income: Math.round(monthlyIncome),
-      monthly_outflow: Math.round(outflows.totalMonthlyOutflow),
-      mortgages: mortgages.map((m) => ({
+      monthly_gross_income: Math.round(cf.grossMonthlyIncome),
+      monthly_net_income: Math.round(cf.netMonthlyIncome),
+      effective_tax_rate_percent: preferences.effectiveTaxRate,
+      housing_all_in_monthly: Math.round(cf.housingMonthly),
+      recurring_bills_monthly: Math.round(cf.recurringBillsMonthly),
+      total_monthly_expenses: Math.round(cf.totalMonthlyExpenses),
+      monthly_surplus_or_deficit: Math.round(cf.monthlyNetCashFlow),
+      is_deficit: cf.isDeficit,
+      deficit_runway_months: cf.deficitRunwayMonths !== null ? Number(cf.deficitRunwayMonths.toFixed(1)) : null,
+      mortgages: mortgageSnaps.map(({ m, snap }) => ({
         name: m.name,
-        balance: m.currentBalance,
+        live_balance_today: Math.round(snap.liveBalance),
+        equity_today: Math.round(snap.equityToday),
         rate_percent: m.interestRate,
         loan_type: m.loanType,
         renewal_date: m.renewalDate,
@@ -121,15 +144,40 @@ const AIChatAssistant: React.FC<AIChatAssistantProps> = ({ onNavigate }) => {
     const q = question.toLowerCase();
 
     const totalInvestments = investments.reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
-    const totalPropValue = mortgages.reduce((s, m) => s + (parseFloat(m.propertyValue) || 0), 0);
+    const mortgageSnaps = mortgages.map((m) => ({ m, snap: getMortgageSnapshotAsOf(m) }));
+    const totalPropValue = mortgageSnaps.reduce((s, x) => s + x.snap.propertyValue, 0);
     const totalAssets = totalInvestments + totalPropValue;
 
     const ccDebt = creditCards.reduce((s, c) => s + (parseFloat(c.balance) || 0), 0);
     const loanDebt = debts.reduce((s, d) => s + (parseFloat(d.balance) || 0), 0);
-    const mortDebt = mortgages.reduce((s, m) => s + (parseFloat(m.currentBalance) || 0), 0);
+    const mortDebt = mortgageSnaps.reduce((s, x) => s + x.snap.liveBalance, 0);
     const totalDebts = ccDebt + loanDebt + mortDebt;
     const netWorth = totalAssets - totalDebts;
-    const monthlyIncome = getMonthlyIncome(income);
+    const liquidSavingsAmt = investments.filter((i) => i.type === 'savings').reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
+    const cf = calculateFamilyCashFlow({
+      income,
+      mortgages,
+      recurringBills,
+      transactions,
+      debts,
+      creditCards,
+      effectiveTaxRate: preferences.effectiveTaxRate,
+      useNetIncome: preferences.useNetIncome,
+      liquidSavings: liquidSavingsAmt,
+    });
+    const monthlyIncome = cf.effectiveIncomeUsed;
+    const currency = preferences.currency;
+
+    if (q.includes('deficit') || q.includes('surplus') || q.includes('shortfall') || q.includes('summary') || q.includes('left over')) {
+      return {
+        text: cf.isDeficit
+          ? `Your household is currently running a monthly deficit of -${formatMoney(cf.monthlyDeficitAmount, currency)}/mo (-${formatMoney(cf.monthlyDeficitAmount * 12, currency)}/yr). Net income is ${formatMoney(cf.effectiveIncomeUsed, currency)} vs. ${formatMoney(cf.totalMonthlyExpenses, currency)} in total outflows.`
+          : `Your household has a monthly surplus of +${formatMoney(cf.monthlySurplusAmount, currency)}/mo (+${formatMoney(cf.monthlySurplusAmount * 12, currency)}/yr), a ${cf.savingsRate.toFixed(1)}% savings rate.`,
+        source: 'local',
+        actionLabel: 'Open Full Family Summary',
+        actionPage: 'summary',
+      };
+    }
 
     if (q.includes('net worth') || q.includes('asset') || q.includes('wealth')) {
       return {

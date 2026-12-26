@@ -283,14 +283,40 @@ const CreditCardOptimizer: React.FC = () => {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <Card title="Balance Transfer Calculator">
             <div className="space-y-4">
-              <div><label className="block text-sm font-medium text-gray-700 mb-1">Current Balance</label><input type="number" value={transferForm.current_balance} onChange={e => setTransferForm({ ...transferForm, current_balance: e.target.value })} className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500" /></div>
-              <div><label className="block text-sm font-medium text-gray-700 mb-1">Current APR %</label><input type="number" step="0.01" value={transferForm.current_apr} onChange={e => setTransferForm({ ...transferForm, current_apr: e.target.value })} className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500" /></div>
+              {cards.length > 0 && (
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Load from My Cards</label>
+                  <select
+                    defaultValue=""
+                    onChange={(e) => {
+                      const picked = cards.find((c: any) => c.id === e.target.value);
+                      if (picked) {
+                        setTransferForm((prev) => ({
+                          ...prev,
+                          current_balance: picked.balance,
+                          current_apr: picked.apr,
+                        }));
+                      }
+                    }}
+                    className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+                  >
+                    <option value="">Select a card to auto-fill...</option>
+                    {cards.map((c: any) => (
+                      <option key={c.id} value={c.id}>
+                        {c.card_name} — ${parseFloat(c.balance || '0').toLocaleString()} @ {c.apr}%
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <div><label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Current Balance</label><input type="number" value={transferForm.current_balance} onChange={e => setTransferForm({ ...transferForm, current_balance: e.target.value })} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none focus:ring-2 focus:ring-blue-500/20" /></div>
+              <div><label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Current APR %</label><input type="number" step="0.01" value={transferForm.current_apr} onChange={e => setTransferForm({ ...transferForm, current_apr: e.target.value })} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none focus:ring-2 focus:ring-blue-500/20" /></div>
               <div className="grid grid-cols-2 gap-4">
-                <div><label className="block text-sm font-medium text-gray-700 mb-1">Promo APR %</label><input type="number" step="0.01" value={transferForm.promo_apr} onChange={e => setTransferForm({ ...transferForm, promo_apr: e.target.value })} className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500" /></div>
-                <div><label className="block text-sm font-medium text-gray-700 mb-1">Promo Months</label><input type="number" value={transferForm.promo_months} onChange={e => setTransferForm({ ...transferForm, promo_months: e.target.value })} className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500" /></div>
+                <div><label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Promo APR %</label><input type="number" step="0.01" value={transferForm.promo_apr} onChange={e => setTransferForm({ ...transferForm, promo_apr: e.target.value })} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none focus:ring-2 focus:ring-blue-500/20" /></div>
+                <div><label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Promo Months</label><input type="number" value={transferForm.promo_months} onChange={e => setTransferForm({ ...transferForm, promo_months: e.target.value })} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none focus:ring-2 focus:ring-blue-500/20" /></div>
               </div>
-              <div><label className="block text-sm font-medium text-gray-700 mb-1">Transfer Fee %</label><input type="number" step="0.1" value={transferForm.transfer_fee} onChange={e => setTransferForm({ ...transferForm, transfer_fee: e.target.value })} className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500" /></div>
-              <button onClick={calculateBalanceTransfer} className="w-full py-3 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700 flex items-center justify-center gap-2"><Target className="w-5 h-5" />Calculate Savings</button>
+              <div><label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Transfer Fee %</label><input type="number" step="0.1" value={transferForm.transfer_fee} onChange={e => setTransferForm({ ...transferForm, transfer_fee: e.target.value })} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none focus:ring-2 focus:ring-blue-500/20" /></div>
+              <button onClick={calculateBalanceTransfer} className="w-full py-3 bg-blue-600 text-white rounded-xl font-semibold hover:bg-blue-700 flex items-center justify-center gap-2"><Target className="w-5 h-5" />Calculate Savings</button>
             </div>
           </Card>
           {balanceTransferResult && (

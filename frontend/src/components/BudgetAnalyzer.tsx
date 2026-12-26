@@ -1,25 +1,90 @@
-import React, { useState } from 'react';
-import { PieChart, Pie, Cell, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
-import { PieChart as PieChartIcon, Tag, AlertTriangle, Plus, X, FileUp, Loader2, Check, Search, Download, Pencil } from 'lucide-react';
+import React, { useState, useMemo } from 'react';
+import {
+  PieChart,
+  Pie,
+  Cell,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  Legend,
+} from 'recharts';
+import {
+  PieChart as PieChartIcon,
+  Tag,
+  AlertTriangle,
+  Plus,
+  X,
+  FileUp,
+  Loader2,
+  Check,
+  Search,
+  Download,
+  Pencil,
+  Repeat,
+  TrendingDown,
+  TrendingUp,
+} from 'lucide-react';
 import Card from './ui/Card';
 import { PageHeader, SegmentedTabs } from './ui/PageHeader';
 import { Modal } from './ui/Modal';
 import { ChartTooltip } from './ui/ChartTooltip';
-import { useFinance, TransactionItem } from '../context/FinanceContext';
-import { getMonthlyIncome, getPropertyMonthlyExpenses } from '../lib/financeMath';
+import { useFinance, TransactionItem, RecurringBillItem } from '../context/FinanceContext';
+import {
+  calculateFamilyCashFlow,
+  getRecurringBillMonthlyAmount,
+  getYearMonthKey,
+  formatMonthKeyLabel,
+  formatMoney,
+  formatDateSafe,
+} from '../lib/financeMath';
 
 type Transaction = TransactionItem;
 
 const CATEGORIES = [
-  'Housing', 'Transportation', 'Food', 'Healthcare', 'Entertainment', 'Shopping', 'Utilities', 'Other'
+  'Housing',
+  'Food',
+  'Utilities',
+  'Transportation',
+  'Childcare & Family',
+  'Insurance',
+  'Healthcare',
+  'Entertainment',
+  'Shopping',
+  'Other',
 ];
 
-const COLORS = ['#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899', '#06B6D4', '#6B7280'];
+const COLORS = [
+  '#3B82F6',
+  '#10B981',
+  '#F59E0B',
+  '#EF4444',
+  '#8B5CF6',
+  '#EC4899',
+  '#06B6D4',
+  '#14B8A6',
+  '#F97316',
+  '#6B7280',
+];
+
+const FAMILY_BILL_PRESETS: Omit<RecurringBillItem, 'id'>[] = [
+  { name: 'Groceries', category: 'Food', amount: '850', frequency: 'monthly', essential: true, dueDay: '1' },
+  { name: 'Hydro / Electricity', category: 'Utilities', amount: '160', frequency: 'monthly', essential: true, dueDay: '15' },
+  { name: 'Internet & Mobile', category: 'Utilities', amount: '150', frequency: 'monthly', essential: true, dueDay: '20' },
+  { name: 'Auto Insurance', category: 'Insurance', amount: '220', frequency: 'monthly', essential: true, dueDay: '5' },
+  { name: 'Childcare / School', category: 'Childcare & Family', amount: '450', frequency: 'monthly', essential: true, dueDay: '1' },
+  { name: 'Streaming Bundle', category: 'Entertainment', amount: '55', frequency: 'monthly', essential: false, dueDay: '12' },
+];
 
 const CATEGORY_KEYWORDS: Record<string, string[]> = {
   Housing: ['rent', 'mortgage', 'lease', 'home depot', 'lowes', 'ikea', 'apartments', 'storage'],
   Transportation: ['uber', 'lyft', 'gas', 'shell', 'exxon', 'chevron', 'parking', 'transit', 'train', 'bus', 'airline', 'esso', 'petro'],
   Food: ['restaurant', 'cafe', 'grocery', 'whole foods', 'starbucks', 'mcdonald', 'subway', 'doordash', 'ubereats', 'costco', 'walmart', 'tim hortons', 'loblaws', 'metro', 'pizza'],
+  'Childcare & Family': ['daycare', 'childcare', 'school', 'tuition', 'kids', 'baby', 'toy', 'camp'],
+  Insurance: ['insurance', 'geico', 'intact', 'aviva', 'allstate', 'manulife', 'sun life'],
   Healthcare: ['pharmacy', 'cvs', 'walgreens', 'shoppers drug', 'doctor', 'hospital', 'medical', 'dental', 'clinic', 'gym'],
   Entertainment: ['netflix', 'spotify', 'cinema', 'movie', 'game', 'hulu', 'disney', 'steam', 'concert', 'theater'],
   Shopping: ['amazon', 'target', 'best buy', 'nike', 'apple', 'ebay', 'etsy', 'zara', 'sephora', 'indigo'],
@@ -67,26 +132,51 @@ function parseCsvLocally(text: string): Transaction[] {
 const BudgetAnalyzer: React.FC = () => {
   const {
     transactions,
+    recurringBills,
     budgets,
     mortgages,
     income,
+    debts,
+    creditCards,
+    investments,
+    preferences,
     addTransaction,
     updateTransaction,
     addTransactionsBulk,
     removeTransaction: removeTransactionFromStore,
+    addRecurringBill,
+    updateRecurringBill,
+    removeRecurringBill,
     updateBudgetLimit,
   } = useFinance();
-  const [activeTab, setActiveTab] = useState<'overview' | 'transactions' | 'budgets'>('overview');
+
+  const currency = preferences.currency;
+  const currentMonthKey = getYearMonthKey();
+  const [selectedMonth, setSelectedMonth] = useState<string>(currentMonthKey);
+  const [activeTab, setActiveTab] = useState<'overview' | 'bills' | 'transactions' | 'budgets'>('overview');
   const [searchQuery, setSearchQuery] = useState('');
   const [filterCategory, setFilterCategory] = useState<string>('ALL');
 
+  // Variable Expense Modal
   const [showAddTx, setShowAddTx] = useState(false);
   const [editingTxId, setEditingTxId] = useState<string | null>(null);
   const [newTx, setNewTx] = useState<Partial<Transaction>>({
     date: new Date().toISOString().split('T')[0],
     description: '',
     amount: '',
-    category: 'Food'
+    category: 'Food',
+  });
+
+  // Recurring Bill Modal
+  const [showBillModal, setShowBillModal] = useState(false);
+  const [editingBillId, setEditingBillId] = useState<string | null>(null);
+  const [newBill, setNewBill] = useState<Omit<RecurringBillItem, 'id'>>({
+    name: '',
+    category: 'Utilities',
+    amount: '',
+    frequency: 'monthly',
+    essential: true,
+    dueDay: '1',
   });
 
   const [editingCategory, setEditingCategory] = useState<string | null>(null);
@@ -98,6 +188,43 @@ const BudgetAnalyzer: React.FC = () => {
   const [importedTransactions, setImportedTransactions] = useState<Transaction[]>([]);
   const [importStep, setImportStep] = useState<'upload' | 'review'>('upload');
 
+  const availableMonths = useMemo(() => {
+    const keys = new Set<string>([currentMonthKey]);
+    transactions.forEach((tx) => {
+      const k = (tx.date || '').slice(0, 7);
+      if (/^\d{4}-\d{2}$/.test(k)) keys.add(k);
+    });
+    return Array.from(keys).sort().reverse();
+  }, [transactions, currentMonthKey]);
+
+  const monthTransactions = useMemo(() => {
+    if (selectedMonth === 'ALL') return transactions;
+    return transactions.filter((tx) => (tx.date || '').slice(0, 7) === selectedMonth);
+  }, [transactions, selectedMonth]);
+
+  const liquidSavings = useMemo(
+    () => investments.filter((i) => i.type === 'savings').reduce((s, i) => s + (parseFloat(i.value) || 0), 0),
+    [investments]
+  );
+
+  const cashFlow = useMemo(
+    () =>
+      calculateFamilyCashFlow({
+        income,
+        mortgages,
+        recurringBills,
+        transactions,
+        debts,
+        creditCards,
+        effectiveTaxRate: preferences.effectiveTaxRate,
+        useNetIncome: preferences.useNetIncome,
+        liquidSavings,
+        monthKey: selectedMonth,
+      }),
+    [income, mortgages, recurringBills, transactions, debts, creditCards, preferences.effectiveTaxRate, preferences.useNetIncome, liquidSavings, selectedMonth]
+  );
+
+  // CRUD handlers for variable transactions
   const openAddTx = () => {
     setEditingTxId(null);
     setNewTx({ date: new Date().toISOString().split('T')[0], description: '', amount: '', category: 'Food' });
@@ -110,7 +237,7 @@ const BudgetAnalyzer: React.FC = () => {
     setShowAddTx(true);
   };
 
-  const handleAddTransaction = async () => {
+  const handleSaveTransaction = async () => {
     if (!newTx.description || !newTx.amount) return;
     try {
       const payload = {
@@ -126,10 +253,9 @@ const BudgetAnalyzer: React.FC = () => {
       }
       setEditingTxId(null);
       setShowAddTx(false);
-      setNewTx({ date: new Date().toISOString().split('T')[0], description: '', amount: '', category: 'Food' });
     } catch (error) {
-      console.error("Error saving transaction: ", error);
-      alert("Failed to save transaction.");
+      console.error('Error saving transaction:', error);
+      alert('Failed to save transaction.');
     }
   };
 
@@ -138,8 +264,52 @@ const BudgetAnalyzer: React.FC = () => {
     try {
       await removeTransactionFromStore(id);
     } catch (error) {
-      console.error("Error removing transaction: ", error);
+      console.error('Error removing transaction:', error);
     }
+  };
+
+  // CRUD handlers for recurring family bills
+  const openAddBill = (preset?: Omit<RecurringBillItem, 'id'>) => {
+    setEditingBillId(null);
+    setNewBill(
+      preset || {
+        name: '',
+        category: 'Utilities',
+        amount: '',
+        frequency: 'monthly',
+        essential: true,
+        dueDay: '1',
+      }
+    );
+    setShowBillModal(true);
+  };
+
+  const openEditBill = (bill: RecurringBillItem) => {
+    setEditingBillId(bill.id);
+    const { id: _id, ...rest } = bill;
+    setNewBill(rest);
+    setShowBillModal(true);
+  };
+
+  const handleSaveBill = async () => {
+    if (!newBill.name || !newBill.amount) return;
+    try {
+      if (editingBillId) {
+        await updateRecurringBill(editingBillId, newBill);
+      } else {
+        await addRecurringBill(newBill);
+      }
+      setEditingBillId(null);
+      setShowBillModal(false);
+    } catch (error) {
+      console.error('Error saving recurring bill:', error);
+      alert('Failed to save recurring bill.');
+    }
+  };
+
+  const handleDeleteBill = async (id: string) => {
+    if (!confirm('Remove this recurring family bill?')) return;
+    await removeRecurringBill(id);
   };
 
   const saveLimit = async (category: string) => {
@@ -174,7 +344,6 @@ const BudgetAnalyzer: React.FC = () => {
       );
       setImportStep('review');
     } catch {
-      // Graceful client-side CSV fallback when backend is not running
       try {
         const allLocal: Transaction[] = [];
         for (let i = 0; i < files.length; i++) {
@@ -199,9 +368,7 @@ const BudgetAnalyzer: React.FC = () => {
   const confirmImport = async () => {
     if (importedTransactions.length === 0) return;
     try {
-      await addTransactionsBulk(
-        importedTransactions.map(({ id: _id, ...rest }) => rest)
-      );
+      await addTransactionsBulk(importedTransactions.map(({ id: _id, ...rest }) => rest));
       setShowImportModal(false);
       setImportedTransactions([]);
       setImportStep('upload');
@@ -211,50 +378,57 @@ const BudgetAnalyzer: React.FC = () => {
     }
   };
 
-  const totalMortgagePayment = mortgages.reduce((sum, m) => sum + getPropertyMonthlyExpenses(m).totalMonthly, 0);
-  const totalSpent = transactions.reduce((sum, tx) => sum + parseFloat(tx.amount), 0) + totalMortgagePayment;
-  const totalBudget = budgets.reduce((sum, b) => sum + parseFloat(b.limit), 0);
+  const spendingByCategory = CATEGORIES.map((category) => {
+    const txSpent = monthTransactions
+      .filter((tx) => tx.category === category)
+      .reduce((sum, tx) => sum + (parseFloat(tx.amount) || 0), 0);
+    const billsSpent = recurringBills
+      .filter((b) => b.category === category)
+      .reduce((sum, b) => sum + getRecurringBillMonthlyAmount(b), 0);
+    const housingAdd = category === 'Housing' ? cashFlow.housingMonthly : 0;
+    const spent = txSpent + billsSpent + housingAdd;
 
-  const spendingByCategory = CATEGORIES.map(category => {
-    let spent = transactions
-      .filter(tx => tx.category === category)
-      .reduce((sum, tx) => sum + parseFloat(tx.amount), 0);
-    
-    if (category === 'Housing') {
-      spent += totalMortgagePayment;
-    }
-
-    const limit = parseFloat(budgets.find(b => b.category === category)?.limit || '0');
+    const limit = parseFloat(budgets.find((b) => b.category === category)?.limit || '0') || 0;
     return { category, spent, limit, remaining: limit - spent };
-  }).filter(item => item.spent > 0 || item.limit > 0);
+  }).filter((item) => item.spent > 0 || item.limit > 0);
 
-  const pieData = spendingByCategory.map(item => ({
-    name: item.category,
-    value: item.spent
-  })).filter(item => item.value > 0);
+  const totalBudget = budgets.reduce((sum, b) => sum + (parseFloat(b.limit) || 0), 0);
+  const pieData = spendingByCategory
+    .map((item) => ({ name: item.category, value: Math.round(item.spent) }))
+    .filter((item) => item.value > 0);
 
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Budget Analyzer"
-        subtitle="Track spending, 50/30/20 allocation, and statement imports"
+        title="Family Budget & Expenses"
+        subtitle="Track monthly bills, variable spending, and see your exact surplus or deficit"
         icon={PieChartIcon}
         accent="emerald"
         actions={
-          <div className="flex flex-col sm:flex-row items-center gap-2 w-full sm:w-auto">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            <select
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(e.target.value)}
+              className="px-3 py-2.5 text-sm font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-xl outline-none"
+            >
+              {availableMonths.map((mk) => (
+                <option key={mk} value={mk}>
+                  {formatMonthKeyLabel(mk)}
+                </option>
+              ))}
+              <option value="ALL">All Months</option>
+            </select>
             <button
               onClick={() => setShowImportModal(true)}
-              className="w-full sm:w-auto px-4 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm rounded-xl font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors flex items-center justify-center gap-2"
+              className="px-3.5 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm rounded-xl font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors flex items-center justify-center gap-2"
             >
-              <FileUp className="w-4 h-4" />
-              Import CSV
+              <FileUp className="w-4 h-4" /> Import CSV
             </button>
             <button
               onClick={openAddTx}
-              className="w-full sm:w-auto px-4 py-2.5 bg-emerald-600 text-white text-sm rounded-xl font-semibold hover:bg-emerald-700 transition-colors shadow-sm flex items-center justify-center gap-2"
+              className="px-4 py-2.5 bg-emerald-600 text-white text-sm rounded-xl font-semibold hover:bg-emerald-700 transition-colors shadow-sm flex items-center justify-center gap-2"
             >
-              <Plus className="w-4 h-4" />
-              Add Expense
+              <Plus className="w-4 h-4" /> Add Expense
             </button>
           </div>
         }
@@ -263,7 +437,8 @@ const BudgetAnalyzer: React.FC = () => {
       <SegmentedTabs
         tabs={[
           { id: 'overview', label: 'Overview' },
-          { id: 'transactions', label: 'Transactions' },
+          { id: 'bills', label: `Recurring Bills (${recurringBills.length})` },
+          { id: 'transactions', label: `Transactions (${monthTransactions.length})` },
           { id: 'budgets', label: 'Budget Limits' },
         ]}
         activeTab={activeTab}
@@ -271,268 +446,467 @@ const BudgetAnalyzer: React.FC = () => {
       />
 
       {activeTab === 'overview' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 space-y-6">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <Card className="bg-gradient-to-br from-emerald-50 to-emerald-100 p-4">
-                <p className="text-sm text-emerald-600 font-medium">Total Spent</p>
-                <p className="text-2xl font-bold text-emerald-900 mt-1">${totalSpent.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
-              </Card>
-              <Card className="bg-gradient-to-br from-blue-50 to-blue-100 p-4">
-                <p className="text-sm text-blue-600 font-medium">Total Budget</p>
-                <p className="text-2xl font-bold text-blue-900 mt-1">${totalBudget.toLocaleString()}</p>
-              </Card>
-              <Card className={`bg-gradient-to-br p-4 ${totalBudget - totalSpent < 0 ? 'from-red-50 to-red-100' : 'from-indigo-50 to-indigo-100'}`}>
-                <p className={`text-sm font-medium ${totalBudget - totalSpent < 0 ? 'text-red-600' : 'text-indigo-600'}`}>Remaining</p>
-                <p className={`text-2xl font-bold mt-1 ${totalBudget - totalSpent < 0 ? 'text-red-900' : 'text-indigo-900'}`}>
-                  ${Math.abs(totalBudget - totalSpent).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  {totalBudget - totalSpent < 0 && ' (Over)'}
-                </p>
-              </Card>
-            </div>
-
-            <Card title="Budget vs Spending">
-              <div className="h-72">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={spendingByCategory}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                    <XAxis dataKey="category" fontSize={12} tickMargin={10} />
-                    <YAxis fontSize={12} tickFormatter={(v) => `$${v}`} />
-                    <Tooltip content={<ChartTooltip />} />
-                    <Legend />
-                    <Bar dataKey="limit" name="Budget Limit" fill="#E5E7EB" radius={[4, 4, 0, 0]} />
-                    <Bar dataKey="spent" name="Actual Spent" radius={[4, 4, 0, 0]}>
-                      {spendingByCategory.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={entry.spent > entry.limit ? '#EF4444' : '#10B981'} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
+        <div className="space-y-6">
+          {/* Family Monthly Cash Flow & Deficit/Surplus Verdict Banner */}
+          <div
+            className={`p-5 sm:p-6 rounded-2xl border ${
+              cashFlow.isDeficit
+                ? 'bg-red-50 dark:bg-red-950/35 border-red-200 dark:border-red-900/60'
+                : 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/60'
+            }`}
+          >
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="flex items-start gap-3.5">
+                <div
+                  className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
+                    cashFlow.isDeficit ? 'bg-red-600 text-white' : 'bg-emerald-600 text-white'
+                  }`}
+                >
+                  {cashFlow.isDeficit ? <TrendingDown className="w-5 h-5" /> : <TrendingUp className="w-5 h-5" />}
+                </div>
+                <div>
+                  <p
+                    className={`text-xs font-bold uppercase tracking-wider ${
+                      cashFlow.isDeficit ? 'text-red-700 dark:text-red-300' : 'text-emerald-700 dark:text-emerald-300'
+                    }`}
+                  >
+                    {formatMonthKeyLabel(selectedMonth)} — {cashFlow.isDeficit ? 'Monthly Family Deficit' : 'Monthly Family Surplus'}
+                  </p>
+                  <p
+                    className={`text-2xl sm:text-3xl font-heading font-bold tabular-nums mt-0.5 ${
+                      cashFlow.isDeficit ? 'text-red-900 dark:text-red-100' : 'text-emerald-900 dark:text-emerald-100'
+                    }`}
+                  >
+                    {cashFlow.isDeficit
+                      ? `-${formatMoney(cashFlow.monthlyDeficitAmount, currency)}/mo`
+                      : `+${formatMoney(cashFlow.monthlySurplusAmount, currency)}/mo`}
+                    <span className="text-sm font-medium opacity-80 ml-2">
+                      ({cashFlow.isDeficit ? '-' : '+'}
+                      {formatMoney(Math.abs(cashFlow.annualNetCashFlow), currency)}/yr)
+                    </span>
+                  </p>
+                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1">
+                    {preferences.useNetIncome ? 'After-tax net income' : 'Gross income'}:{' '}
+                    <strong className="tabular-nums">{formatMoney(cashFlow.effectiveIncomeUsed, currency)}</strong> − Total family outflows:{' '}
+                    <strong className="tabular-nums">{formatMoney(cashFlow.totalMonthlyExpenses, currency)}</strong>
+                    {cashFlow.isDeficit && cashFlow.deficitRunwayMonths !== null
+                      ? ` · Savings runway: ~${cashFlow.deficitRunwayMonths.toFixed(1)} months`
+                      : ` · Savings rate: ${cashFlow.savingsRate.toFixed(1)}%`}
+                  </p>
+                </div>
               </div>
-            </Card>
-          </div>
-
-          <div className="space-y-6">
-            <Card title="Spending Breakdown">
-              <div className="h-64">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie data={pieData} cx="50%" cy="50%" innerRadius={60} outerRadius={80} paddingAngle={2} dataKey="value">
-                      {pieData.map((_, index) => (
-                        <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                      ))}
-                    </Pie>
-                    <Tooltip content={<ChartTooltip />} />
-                  </PieChart>
-                </ResponsiveContainer>
-              </div>
-              <div className="mt-4 space-y-2">
-                {pieData.sort((a, b) => b.value - a.value).map((item, index) => (
-                  <div key={index} className="flex items-center justify-between text-sm">
-                    <div className="flex items-center gap-2">
-                      <span className="w-3 h-3 rounded-full" style={{ backgroundColor: COLORS[index % COLORS.length] }} />
-                      <span className="text-gray-600">{item.name}</span>
-                    </div>
-                    <span className="font-semibold">${item.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 shrink-0 text-xs">
+                {[
+                  { label: 'Housing (All-in)', val: cashFlow.housingMonthly },
+                  { label: 'Recurring Bills', val: cashFlow.recurringBillsMonthly },
+                  { label: 'Variable Spend', val: cashFlow.variableSpendingMonthly },
+                  { label: 'Debt Minimums', val: cashFlow.debtPaymentsMonthly },
+                ].map((b) => (
+                  <div
+                    key={b.label}
+                    className="px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-700/60"
+                  >
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400 uppercase font-semibold">{b.label}</p>
+                    <p className="font-bold tabular-nums text-slate-900 dark:text-white mt-0.5">{formatMoney(b.val, currency)}</p>
                   </div>
                 ))}
               </div>
-            </Card>
+            </div>
+          </div>
 
-            <Card className="bg-amber-50 border-amber-200">
-              <h3 className="font-semibold text-amber-900 flex items-center gap-2">
-                <AlertTriangle className="w-5 h-5" /> Insights
-              </h3>
-              <div className="mt-3 space-y-2">
-                {spendingByCategory.filter(c => c.spent > c.limit).length > 0 ? (
-                  spendingByCategory.filter(c => c.spent > c.limit).map(c => (
-                    <p key={c.category} className="text-sm text-amber-800">
-                      You are over budget in <strong>{c.category}</strong> by ${(c.spent - c.limit).toLocaleString()}.
-                    </p>
-                  ))
-                ) : (
-                  <p className="text-sm text-emerald-700">You are within budget for all active categories. Great job!</p>
-                )}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="lg:col-span-2 space-y-6">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <Card>
+                  <p className="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Total Outflows</p>
+                  <p className="text-2xl font-heading font-bold tabular-nums text-slate-900 dark:text-white mt-1">
+                    {formatMoney(cashFlow.totalMonthlyExpenses, currency)}
+                  </p>
+                </Card>
+                <Card>
+                  <p className="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Total Budget</p>
+                  <p className="text-2xl font-heading font-bold tabular-nums text-blue-600 dark:text-blue-400 mt-1">
+                    {formatMoney(totalBudget, currency)}
+                  </p>
+                </Card>
+                <Card>
+                  <p className="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    {totalBudget - cashFlow.totalMonthlyExpenses < 0 ? 'Over Budget' : 'Budget Remaining'}
+                  </p>
+                  <p
+                    className={`text-2xl font-heading font-bold tabular-nums mt-1 ${
+                      totalBudget - cashFlow.totalMonthlyExpenses < 0
+                        ? 'text-red-600 dark:text-red-400'
+                        : 'text-emerald-600 dark:text-emerald-400'
+                    }`}
+                  >
+                    {formatMoney(Math.abs(totalBudget - cashFlow.totalMonthlyExpenses), currency)}
+                  </p>
+                </Card>
               </div>
-            </Card>
 
-            {/* 50/30/20 Rule Analysis */}
-            {(() => {
-              const monthlyInc = getMonthlyIncome(income);
-              const needsCats = ['Housing', 'Food', 'Transportation', 'Utilities', 'Healthcare'];
-              const wantsCats = ['Entertainment', 'Shopping', 'Other'];
-              const needsSpent = spendingByCategory.filter(c => needsCats.includes(c.category)).reduce((s, c) => s + c.spent, 0);
-              const wantsSpent = spendingByCategory.filter(c => wantsCats.includes(c.category)).reduce((s, c) => s + c.spent, 0);
-              const savingsAmt = Math.max(0, monthlyInc - totalSpent);
-              const base = monthlyInc > 0 ? monthlyInc : Math.max(1, totalSpent);
-              const rows = [
-                { label: 'Needs (Target 50%)', pct: (needsSpent / base) * 100, amt: needsSpent, target: 50, color: 'bg-blue-500' },
-                { label: 'Wants (Target 30%)', pct: (wantsSpent / base) * 100, amt: wantsSpent, target: 30, color: 'bg-purple-500' },
-                { label: 'Savings (Target 20%)', pct: (savingsAmt / base) * 100, amt: savingsAmt, target: 20, color: 'bg-emerald-500' },
-              ];
-              return (
-                <Card title="50 / 30 / 20 Rule" subtitle="Needs vs Wants vs Savings">
-                  <div className="space-y-3">
-                    {rows.map((r) => (
-                      <div key={r.label} className="space-y-1">
-                        <div className="flex justify-between text-xs">
-                          <span className="font-medium text-gray-700">{r.label}</span>
-                          <span className="font-bold text-gray-900">{r.pct.toFixed(0)}% (${Math.round(r.amt).toLocaleString()})</span>
+              <Card title="Budget vs. Actual Family Spending" subtitle="Includes housing PITI+HOA, recurring bills & variable expenses">
+                <div className="h-72">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={spendingByCategory}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#94A3B822" vertical={false} />
+                      <XAxis dataKey="category" fontSize={11} stroke="#64748B" tickMargin={8} />
+                      <YAxis fontSize={11} stroke="#64748B" tickFormatter={(v) => `$${v}`} />
+                      <Tooltip content={<ChartTooltip formatter={(v) => formatMoney(v, currency)} />} />
+                      <Legend />
+                      <Bar dataKey="limit" name="Budget Limit" fill="#CBD5E1" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="spent" name="Actual Spent" radius={[4, 4, 0, 0]}>
+                        {spendingByCategory.map((entry, index) => (
+                          <Cell key={`cell-${index}`} fill={entry.spent > entry.limit ? '#EF4444' : '#10B981'} />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </Card>
+            </div>
+
+            <div className="space-y-6">
+              <Card title="Spending Breakdown">
+                <div className="h-56">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie data={pieData} cx="50%" cy="50%" innerRadius={52} outerRadius={78} paddingAngle={2} dataKey="value">
+                        {pieData.map((_, index) => (
+                          <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                        ))}
+                      </Pie>
+                      <Tooltip content={<ChartTooltip formatter={(v) => formatMoney(v, currency)} />} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+                <div className="mt-3 space-y-2 max-h-48 overflow-y-auto">
+                  {[...pieData]
+                    .sort((a, b) => b.value - a.value)
+                    .map((item, index) => (
+                      <div key={item.name} className="flex items-center justify-between text-xs sm:text-sm">
+                        <div className="flex items-center gap-2">
+                          <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: COLORS[index % COLORS.length] }} />
+                          <span className="text-slate-600 dark:text-slate-300">{item.name}</span>
                         </div>
-                        <div className="w-full h-2 bg-gray-100 rounded-full overflow-hidden">
-                          <div className={`h-2 ${r.color} rounded-full`} style={{ width: `${Math.min(100, r.pct)}%` }} />
-                        </div>
+                        <span className="font-semibold tabular-nums text-slate-900 dark:text-white">
+                          {formatMoney(item.value, currency)}
+                        </span>
                       </div>
                     ))}
-                  </div>
-                </Card>
-              );
-            })()}
+                </div>
+              </Card>
+
+              {/* Essential vs Discretionary (50/30/20) */}
+              <Card title="50 / 30 / 20 Family Rule" subtitle="Based on net take-home pay">
+                {(() => {
+                  const base = cashFlow.effectiveIncomeUsed > 0 ? cashFlow.effectiveIncomeUsed : Math.max(1, cashFlow.totalMonthlyExpenses);
+                  const needsPct = (cashFlow.essentialMonthly / base) * 100;
+                  const wantsPct = (cashFlow.discretionaryMonthly / base) * 100;
+                  const savingsPct = Math.max(0, (cashFlow.monthlyNetCashFlow / base) * 100);
+                  const rows = [
+                    { label: 'Essential Needs (Target 50%)', pct: needsPct, amt: cashFlow.essentialMonthly, color: 'bg-blue-500' },
+                    { label: 'Wants / Variable (Target 30%)', pct: wantsPct, amt: cashFlow.discretionaryMonthly, color: 'bg-purple-500' },
+                    { label: 'Savings / Surplus (Target 20%)', pct: savingsPct, amt: cashFlow.monthlySurplusAmount, color: 'bg-emerald-500' },
+                  ];
+                  return (
+                    <div className="space-y-3">
+                      {rows.map((r) => (
+                        <div key={r.label} className="space-y-1">
+                          <div className="flex justify-between text-xs">
+                            <span className="font-medium text-slate-700 dark:text-slate-300">{r.label}</span>
+                            <span className="font-bold tabular-nums text-slate-900 dark:text-white">
+                              {r.pct.toFixed(0)}% ({formatMoney(r.amt, currency)})
+                            </span>
+                          </div>
+                          <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                            <div className={`h-2 ${r.color} rounded-full`} style={{ width: `${Math.min(100, r.pct)}%` }} />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
+              </Card>
+
+              <Card title="Category Alerts">
+                <div className="space-y-2">
+                  {spendingByCategory.filter((c) => c.limit > 0 && c.spent > c.limit).length > 0 ? (
+                    spendingByCategory
+                      .filter((c) => c.limit > 0 && c.spent > c.limit)
+                      .map((c) => (
+                        <div key={c.category} className="flex items-start gap-2 text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 p-2.5 rounded-lg">
+                          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                          <span>
+                            Over budget in <strong>{c.category}</strong> by {formatMoney(c.spent - c.limit, currency)}.
+                          </span>
+                        </div>
+                      ))
+                  ) : (
+                    <p className="text-sm text-emerald-600 dark:text-emerald-400">
+                      All categories are within your monthly budget limits.
+                    </p>
+                  )}
+                </div>
+              </Card>
+            </div>
           </div>
         </div>
       )}
 
+      {activeTab === 'bills' && (
+        <div className="space-y-6">
+          <Card
+            title="Recurring Family Bills"
+            subtitle={`Total: ${formatMoney(cashFlow.recurringBillsMonthly, currency)}/mo (${formatMoney(cashFlow.recurringBillsMonthly * 12, currency)}/yr)`}
+            headerAction={
+              <button
+                onClick={() => openAddBill()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 text-white text-xs font-semibold rounded-xl hover:bg-emerald-700 transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add Bill
+              </button>
+            }
+          >
+            {/* Quick-Add Presets */}
+            <div className="flex flex-wrap gap-2 mb-5 pb-4 border-b border-slate-100 dark:border-slate-800">
+              <span className="text-xs text-slate-500 dark:text-slate-400 self-center mr-1">Quick add:</span>
+              {FAMILY_BILL_PRESETS.map((preset) => (
+                <button
+                  key={preset.name}
+                  onClick={() => openAddBill(preset)}
+                  className="text-xs px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 hover:text-emerald-700 transition-colors"
+                >
+                  + {preset.name}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {recurringBills.map((bill) => {
+                const monthly = getRecurringBillMonthlyAmount(bill);
+                return (
+                  <div
+                    key={bill.id}
+                    className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 relative group"
+                  >
+                    <div className="flex items-start justify-between gap-2 mb-2">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-lg bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                          <Repeat className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <h4 className="font-semibold text-sm text-slate-900 dark:text-white">{bill.name}</h4>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {bill.category} · <span className="capitalize">{bill.frequency}</span>
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <button onClick={() => openEditBill(bill)} className="p-1 text-slate-400 hover:text-blue-600 rounded" title="Edit bill">
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button onClick={() => handleDeleteBill(bill.id)} className="p-1 text-slate-400 hover:text-red-600 rounded" title="Delete bill">
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-200/60 dark:border-slate-700/60">
+                      <span
+                        className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                          bill.essential
+                            ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+                            : 'bg-purple-100 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300'
+                        }`}
+                      >
+                        {bill.essential ? 'Essential' : 'Discretionary'}
+                      </span>
+                      <div className="text-right tabular-nums">
+                        <span className="font-bold text-slate-900 dark:text-white">{formatMoney(monthly, currency, 2)}/mo</span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+              {recurringBills.length === 0 && (
+                <p className="col-span-full text-sm text-slate-400 text-center py-8">
+                  No recurring bills yet. Use the presets above or click "Add Bill".
+                </p>
+              )}
+            </div>
+          </Card>
+        </div>
+      )}
+
       {activeTab === 'transactions' && (() => {
-        const filteredTransactions = transactions.filter((tx) => {
+        const filteredTransactions = monthTransactions.filter((tx) => {
           const matchesSearch = !searchQuery || tx.description.toLowerCase().includes(searchQuery.toLowerCase());
           const matchesCat = filterCategory === 'ALL' || tx.category === filterCategory;
           return matchesSearch && matchesCat;
         });
 
         const exportCsv = () => {
-          const rows = [['Date', 'Description', 'Category', 'Amount'], ...filteredTransactions.map((t) => [t.date, `"${t.description.replace(/"/g, '""')}"`, t.category, t.amount])];
+          const rows = [
+            ['Date', 'Description', 'Category', 'Amount'],
+            ...filteredTransactions.map((t) => [t.date, `"${t.description.replace(/"/g, '""')}"`, t.category, t.amount]),
+          ];
           const csv = rows.map((r) => r.join(',')).join('\n');
           const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
           a.href = url;
-          a.download = `transactions_${new Date().toISOString().split('T')[0]}.csv`;
+          a.download = `transactions_${selectedMonth}.csv`;
           a.click();
           URL.revokeObjectURL(url);
         };
 
         return (
-        <Card title="Recent Transactions">
-          <div className="flex flex-col sm:flex-row gap-3 mb-4">
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search merchant or description..."
-                className="w-full pl-9 pr-4 py-2 text-sm border border-gray-200 rounded-lg focus:ring-2 focus:ring-emerald-500/20 outline-none"
-              />
-            </div>
-            <select
-              value={filterCategory}
-              onChange={(e) => setFilterCategory(e.target.value)}
-              className="px-3 py-2 text-sm border border-gray-200 rounded-lg bg-white"
-            >
-              <option value="ALL">All Categories</option>
-              {CATEGORIES.map((cat) => (
-                <option key={cat} value={cat}>{cat}</option>
-              ))}
-            </select>
-            <button
-              onClick={exportCsv}
-              className="inline-flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
-            >
-              <Download className="w-4 h-4" /> Export CSV
-            </button>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-gray-200">
-                  <th className="py-3 px-4 font-semibold text-sm text-gray-600">Date</th>
-                  <th className="py-3 px-4 font-semibold text-sm text-gray-600">Description</th>
-                  <th className="py-3 px-4 font-semibold text-sm text-gray-600">Category</th>
-                  <th className="py-3 px-4 font-semibold text-sm text-gray-600 text-right">Amount</th>
-                  <th className="py-3 px-4 font-semibold text-sm text-gray-600 text-center">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredTransactions.map(tx => (
-                  <tr key={tx.id} className="border-b border-gray-100 hover:bg-gray-50 transition-colors">
-                    <td className="py-3 px-4 text-sm text-gray-500">{new Date(tx.date).toLocaleDateString()}</td>
-                    <td className="py-3 px-4 text-sm font-medium text-gray-900">{tx.description}</td>
-                    <td className="py-3 px-4 text-sm">
-                      <span className="px-2 py-1 bg-gray-100 text-gray-600 rounded text-xs font-medium">
-                        {tx.category}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-sm font-bold text-gray-900 text-right">${parseFloat(tx.amount).toFixed(2)}</td>
-                    <td className="py-3 px-4 text-center">
-                      <div className="inline-flex items-center gap-1">
-                        <button onClick={() => openEditTx(tx)} className="text-slate-400 hover:text-blue-600 p-1 rounded" title="Edit transaction">
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-                        <button onClick={() => removeTransaction(tx.id)} className="text-slate-400 hover:text-red-600 p-1 rounded" title="Delete transaction">
-                          <X className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
+          <Card title={`Transactions — ${formatMonthKeyLabel(selectedMonth)}`}>
+            <div className="flex flex-col sm:flex-row gap-3 mb-4">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search merchant or description..."
+                  className="w-full pl-9 pr-4 py-2 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+                />
+              </div>
+              <select
+                value={filterCategory}
+                onChange={(e) => setFilterCategory(e.target.value)}
+                className="px-3 py-2 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl"
+              >
+                <option value="ALL">All Categories</option>
+                {CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
                 ))}
-                {filteredTransactions.length === 0 && (
-                  <tr>
-                    <td colSpan={5} className="py-8 text-center text-gray-500">No matching transactions found.</td>
+              </select>
+              <button
+                onClick={exportCsv}
+                className="inline-flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+              >
+                <Download className="w-4 h-4" /> Export CSV
+              </button>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 dark:border-slate-700">
+                    <th className="py-3 px-4 font-semibold text-xs uppercase text-slate-500 dark:text-slate-400">Date</th>
+                    <th className="py-3 px-4 font-semibold text-xs uppercase text-slate-500 dark:text-slate-400">Description</th>
+                    <th className="py-3 px-4 font-semibold text-xs uppercase text-slate-500 dark:text-slate-400">Category</th>
+                    <th className="py-3 px-4 font-semibold text-xs uppercase text-slate-500 dark:text-slate-400 text-right">Amount</th>
+                    <th className="py-3 px-4 font-semibold text-xs uppercase text-slate-500 dark:text-slate-400 text-center">Action</th>
                   </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </Card>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {filteredTransactions.map((tx) => (
+                    <tr key={tx.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
+                      <td className="py-3 px-4 text-sm text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                        {formatDateSafe(tx.date)}
+                      </td>
+                      <td className="py-3 px-4 text-sm font-medium text-slate-900 dark:text-white">{tx.description}</td>
+                      <td className="py-3 px-4 text-sm">
+                        <span className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-full text-xs font-medium">
+                          {tx.category}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-sm font-bold tabular-nums text-slate-900 dark:text-white text-right">
+                        {formatMoney(parseFloat(tx.amount) || 0, currency, 2)}
+                      </td>
+                      <td className="py-3 px-4 text-center">
+                        <div className="inline-flex items-center gap-1">
+                          <button onClick={() => openEditTx(tx)} className="text-slate-400 hover:text-blue-600 p-1 rounded" title="Edit transaction">
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button onClick={() => removeTransaction(tx.id)} className="text-slate-400 hover:text-red-600 p-1 rounded" title="Delete transaction">
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                  {filteredTransactions.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="py-8 text-center text-slate-400">
+                        No matching transactions for {formatMonthKeyLabel(selectedMonth)}.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </Card>
         );
       })()}
 
       {activeTab === 'budgets' && (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {budgets.map(budget => {
-            const txSpent = transactions.filter(tx => tx.category === budget.category).reduce((sum, tx) => sum + (parseFloat(tx.amount) || 0), 0);
-            const spent = budget.category === 'Housing' ? txSpent + totalMortgagePayment : txSpent;
+          {budgets.map((budget) => {
+            const txSpent = monthTransactions
+              .filter((tx) => tx.category === budget.category)
+              .reduce((sum, tx) => sum + (parseFloat(tx.amount) || 0), 0);
+            const billsSpent = recurringBills
+              .filter((b) => b.category === budget.category)
+              .reduce((sum, b) => sum + getRecurringBillMonthlyAmount(b), 0);
+            const spent = txSpent + billsSpent + (budget.category === 'Housing' ? cashFlow.housingMonthly : 0);
             const limit = parseFloat(budget.limit) || 0;
             const percent = limit > 0 ? Math.min(100, (spent / limit) * 100) : 0;
-            const isOver = spent > limit;
-            
+            const isOver = limit > 0 && spent > limit;
+
             return (
-              <Card key={budget.category} className={isOver ? 'border-red-200' : ''}>
+              <Card key={budget.category} className={isOver ? 'border-red-300 dark:border-red-800' : ''}>
                 <div className="flex justify-between items-start mb-2">
                   <div className="flex items-center gap-2">
-                    <Tag className={`w-4 h-4 ${isOver ? 'text-red-500' : 'text-gray-400'}`} />
-                    <h3 className="font-semibold text-gray-900">{budget.category}</h3>
+                    <Tag className={`w-4 h-4 ${isOver ? 'text-red-500' : 'text-slate-400'}`} />
+                    <h3 className="font-semibold text-slate-900 dark:text-white">{budget.category}</h3>
                   </div>
                   {editingCategory === budget.category ? (
                     <div className="flex items-center gap-2">
-                      <input 
-                        type="number" 
-                        value={editLimitValue} 
-                        onChange={e => setEditLimitValue(e.target.value)}
-                        className="w-20 px-2 py-1 text-sm border border-gray-300 rounded"
+                      <input
+                        type="number"
+                        value={editLimitValue}
+                        onChange={(e) => setEditLimitValue(e.target.value)}
+                        className="w-20 px-2 py-1 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 rounded"
                         autoFocus
                       />
-                      <button onClick={() => saveLimit(budget.category)} className="text-emerald-600 text-sm font-medium hover:underline">Save</button>
+                      <button onClick={() => saveLimit(budget.category)} className="text-emerald-600 text-xs font-semibold hover:underline">
+                        Save
+                      </button>
                     </div>
                   ) : (
-                    <button onClick={() => { setEditingCategory(budget.category); setEditLimitValue(budget.limit); }} className="text-xs font-medium text-gray-500 hover:text-blue-600">
-                      Limit: ${limit.toLocaleString()}
+                    <button
+                      onClick={() => {
+                        setEditingCategory(budget.category);
+                        setEditLimitValue(budget.limit);
+                      }}
+                      className="text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-blue-600 tabular-nums"
+                    >
+                      Limit: {formatMoney(limit, currency)}
                     </button>
                   )}
                 </div>
-                <div className="flex items-end gap-1 mb-2">
-                  <span className={`text-2xl font-bold ${isOver ? 'text-red-600' : 'text-gray-900'}`}>${spent.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-                  <span className="text-sm text-gray-500 mb-1">spent</span>
+                <div className="flex items-end gap-1.5 mb-2">
+                  <span className={`text-2xl font-bold tabular-nums ${isOver ? 'text-red-600 dark:text-red-400' : 'text-slate-900 dark:text-white'}`}>
+                    {formatMoney(spent, currency, 2)}
+                  </span>
+                  <span className="text-xs text-slate-500 dark:text-slate-400 mb-1">spent</span>
                 </div>
-                <div className="w-full bg-gray-100 rounded-full h-2">
-                  <div 
+                <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-2">
+                  <div
                     className={`h-2 rounded-full ${isOver ? 'bg-red-500' : percent > 80 ? 'bg-amber-500' : 'bg-emerald-500'}`}
                     style={{ width: `${percent}%` }}
                   />
                 </div>
-                <p className="text-xs text-gray-500 mt-2 text-right">
-                  {budget.category === 'Housing' && totalMortgagePayment > 0
-                    ? `Includes $${Math.round(totalMortgagePayment).toLocaleString()}/mo mortgage, tax, insurance & HOA · `
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-2 text-right">
+                  {budget.category === 'Housing' && cashFlow.housingMonthly > 0
+                    ? `Includes ${formatMoney(cashFlow.housingMonthly, currency)}/mo PITI+HOA · `
+                    : billsSpent > 0
+                    ? `Includes ${formatMoney(billsSpent, currency)}/mo bills · `
                     : ''}
                   {percent.toFixed(0)}% used
                 </p>
@@ -542,144 +916,282 @@ const BudgetAnalyzer: React.FC = () => {
         </div>
       )}
 
+      {/* Add/Edit Variable Expense Modal */}
       <Modal
         isOpen={showAddTx}
-        onClose={() => { setShowAddTx(false); setEditingTxId(null); }}
+        onClose={() => {
+          setShowAddTx(false);
+          setEditingTxId(null);
+        }}
         title={editingTxId ? 'Edit Expense' : 'Add Expense'}
-        subtitle="Log or update a transaction in your budget tracking"
+        subtitle="Log or update a variable transaction"
         footer={
           <>
-            <button onClick={() => { setShowAddTx(false); setEditingTxId(null); }} className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl">Cancel</button>
-            <button onClick={handleAddTransaction} className="px-5 py-2 bg-emerald-600 text-white text-sm font-semibold rounded-xl hover:bg-emerald-700">{editingTxId ? 'Save Changes' : 'Save Expense'}</button>
+            <button
+              onClick={() => {
+                setShowAddTx(false);
+                setEditingTxId(null);
+              }}
+              className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={handleSaveTransaction}
+              className="px-5 py-2 bg-emerald-600 text-white text-sm font-semibold rounded-xl hover:bg-emerald-700"
+            >
+              {editingTxId ? 'Save Changes' : 'Save Expense'}
+            </button>
           </>
         }
       >
         <div className="space-y-4">
           <div>
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Date</label>
-            <input type="date" value={newTx.date} onChange={(e) => setNewTx({...newTx, date: e.target.value})} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none" />
+            <input
+              type="date"
+              value={newTx.date}
+              onChange={(e) => setNewTx({ ...newTx, date: e.target.value })}
+              className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+            />
           </div>
           <div>
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Description / Merchant</label>
-            <input type="text" placeholder="e.g. Whole Foods" value={newTx.description} onChange={(e) => setNewTx({...newTx, description: e.target.value})} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none" />
+            <input
+              type="text"
+              placeholder="e.g. Whole Foods"
+              value={newTx.description}
+              onChange={(e) => setNewTx({ ...newTx, description: e.target.value })}
+              className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+            />
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Amount ($)</label>
-            <input type="number" step="0.01" value={newTx.amount} onChange={(e) => setNewTx({...newTx, amount: e.target.value})} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none" />
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Amount</label>
+            <input
+              type="number"
+              step="0.01"
+              value={newTx.amount}
+              onChange={(e) => setNewTx({ ...newTx, amount: e.target.value })}
+              className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+            />
           </div>
           <div>
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Category</label>
-            <select value={newTx.category} onChange={(e) => setNewTx({...newTx, category: e.target.value})} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none">
-              {CATEGORIES.map(cat => (
-                <option key={cat} value={cat}>{cat}</option>
+            <select
+              value={newTx.category}
+              onChange={(e) => setNewTx({ ...newTx, category: e.target.value })}
+              className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+            >
+              {CATEGORIES.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
               ))}
             </select>
           </div>
         </div>
       </Modal>
+
+      {/* Add/Edit Recurring Family Bill Modal */}
+      <Modal
+        isOpen={showBillModal}
+        onClose={() => {
+          setShowBillModal(false);
+          setEditingBillId(null);
+        }}
+        title={editingBillId ? 'Edit Recurring Bill' : 'Add Recurring Family Bill'}
+        subtitle="Fixed or predictable household costs factored into monthly deficit/surplus"
+        footer={
+          <>
+            <button
+              onClick={() => {
+                setShowBillModal(false);
+                setEditingBillId(null);
+              }}
+              className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={handleSaveBill}
+              className="px-5 py-2 bg-emerald-600 text-white text-sm font-semibold rounded-xl hover:bg-emerald-700"
+            >
+              {editingBillId ? 'Save Changes' : 'Save Bill'}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Bill Name</label>
+            <input
+              type="text"
+              placeholder="e.g. Groceries, Childcare, Auto Insurance"
+              value={newBill.name}
+              onChange={(e) => setNewBill({ ...newBill, name: e.target.value })}
+              className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Category</label>
+              <select
+                value={newBill.category}
+                onChange={(e) => setNewBill({ ...newBill, category: e.target.value })}
+                className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+              >
+                {CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Frequency</label>
+              <select
+                value={newBill.frequency}
+                onChange={(e) => setNewBill({ ...newBill, frequency: e.target.value as RecurringBillItem['frequency'] })}
+                className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+              >
+                <option value="weekly">Weekly</option>
+                <option value="biweekly">Bi-weekly</option>
+                <option value="monthly">Monthly</option>
+                <option value="quarterly">Quarterly</option>
+                <option value="yearly">Yearly</option>
+              </select>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Amount</label>
+              <input
+                type="number"
+                step="0.01"
+                value={newBill.amount}
+                onChange={(e) => setNewBill({ ...newBill, amount: e.target.value })}
+                className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Due Day (Optional)</label>
+              <input
+                type="number"
+                min={1}
+                max={31}
+                value={newBill.dueDay || ''}
+                onChange={(e) => setNewBill({ ...newBill, dueDay: e.target.value })}
+                className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+              />
+            </div>
+          </div>
+          <label className="flex items-center gap-2.5 text-sm text-slate-700 dark:text-slate-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={newBill.essential}
+              onChange={(e) => setNewBill({ ...newBill, essential: e.target.checked })}
+              className="h-4 w-4 accent-emerald-600"
+            />
+            <span>Essential family need (uncheck for discretionary wants)</span>
+          </label>
+        </div>
+      </Modal>
+
+      {/* CSV Statement Import Modal */}
       {showImportModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
-            <div className="p-6 border-b border-gray-100 flex items-center justify-between">
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+            <div className="p-6 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
               <div>
-                <h3 className="text-xl font-bold text-gray-900">Import Credit Card Statements</h3>
-                <p className="text-sm text-gray-500">Upload CSV files to automatically categorize transactions</p>
+                <h3 className="text-xl font-bold text-slate-900 dark:text-white">Import Credit Card Statements</h3>
+                <p className="text-sm text-slate-500 dark:text-slate-400">Upload CSV files to automatically categorize transactions</p>
               </div>
-              <button onClick={() => setShowImportModal(false)} className="text-gray-400 hover:text-gray-600 p-2">
+              <button onClick={() => setShowImportModal(false)} className="text-slate-400 hover:text-slate-600 p-2">
                 <X className="w-6 h-6" />
               </button>
             </div>
 
             <div className="flex-1 overflow-y-auto p-6">
               {importStep === 'upload' ? (
-                <div className="flex flex-col items-center justify-center py-12 border-2 border-dashed border-gray-300 rounded-2xl bg-gray-50">
-                  <div className="w-16 h-16 bg-emerald-100 rounded-full flex items-center justify-center mb-4">
+                <div className="flex flex-col items-center justify-center py-12 border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-2xl bg-slate-50 dark:bg-slate-800/40">
+                  <div className="w-16 h-16 bg-emerald-100 dark:bg-emerald-950/60 rounded-full flex items-center justify-center mb-4">
                     {isUploading ? (
                       <Loader2 className="w-8 h-8 text-emerald-600 animate-spin" />
                     ) : (
                       <FileUp className="w-8 h-8 text-emerald-600" />
                     )}
                   </div>
-                  <h4 className="text-lg font-semibold text-gray-900 mb-2">
+                  <h4 className="text-lg font-semibold text-slate-900 dark:text-white mb-2">
                     {isUploading ? 'Parsing your statements...' : 'Select CSV Files'}
                   </h4>
-                  <p className="text-sm text-gray-500 mb-6 text-center max-w-xs">
+                  <p className="text-sm text-slate-500 dark:text-slate-400 mb-6 text-center max-w-xs">
                     Supported formats: Typical bank CSV exports with Date, Description, and Amount columns.
                   </p>
-                  <label className={`px-6 py-3 rounded-lg font-bold transition-all cursor-pointer ${isUploading ? 'bg-gray-200 text-gray-500 cursor-not-allowed' : 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-lg hover:shadow-emerald-200'}`}>
+                  <label
+                    className={`px-6 py-3 rounded-xl font-bold transition-all cursor-pointer ${
+                      isUploading ? 'bg-slate-200 text-slate-500 cursor-not-allowed' : 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-lg'
+                    }`}
+                  >
                     {isUploading ? 'Please wait...' : 'Choose Files'}
-                    <input 
-                      type="file" 
-                      multiple 
-                      accept=".csv" 
-                      className="hidden" 
-                      onChange={handleFileUpload}
-                      disabled={isUploading}
-                    />
+                    <input type="file" multiple accept=".csv" className="hidden" onChange={handleFileUpload} disabled={isUploading} />
                   </label>
                 </div>
               ) : (
                 <div className="space-y-6">
-                  <div className="bg-emerald-50 border border-emerald-100 p-4 rounded-lg flex items-center justify-between gap-4">
+                  <div className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-100 dark:border-emerald-900/50 p-4 rounded-xl flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3">
                       <Check className="w-5 h-5 text-emerald-600" />
-                      <p className="text-sm text-emerald-800">
+                      <p className="text-sm text-emerald-800 dark:text-emerald-200">
                         Found <strong>{importedTransactions.length}</strong> transactions.
                       </p>
                     </div>
                     <div className="text-right">
-                      <p className="text-xs text-emerald-600 font-medium uppercase tracking-wider">Total Amount</p>
-                      <p className="text-xl font-bold text-emerald-900">
-                        ${importedTransactions.reduce((sum, tx) => sum + parseFloat(tx.amount.toString()), 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                      <p className="text-xs text-emerald-600 dark:text-emerald-400 font-medium uppercase">Total Amount</p>
+                      <p className="text-xl font-bold tabular-nums text-emerald-900 dark:text-emerald-100">
+                        {formatMoney(
+                          importedTransactions.reduce((sum, tx) => sum + (parseFloat(tx.amount.toString()) || 0), 0),
+                          currency,
+                          2
+                        )}
                       </p>
                     </div>
                   </div>
 
-                  {/* Summary Cards */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    {CATEGORIES.map(cat => {
-                      const catTotal = importedTransactions
-                        .filter(tx => tx.category === cat)
-                        .reduce((sum, tx) => sum + parseFloat(tx.amount.toString()), 0);
-                      if (catTotal === 0) return null;
-                      return (
-                        <div key={cat} className="p-3 bg-gray-50 rounded-lg border border-gray-100">
-                          <p className="text-[10px] text-gray-500 uppercase font-bold">{cat}</p>
-                          <p className="text-sm font-bold text-gray-900">${catTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}</p>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <div className="border border-gray-200 rounded-xl overflow-hidden">
+                  <div className="border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden">
                     <table className="w-full text-left border-collapse">
-                      <thead className="bg-gray-50">
+                      <thead className="bg-slate-50 dark:bg-slate-800">
                         <tr>
-                          <th className="py-3 px-4 font-semibold text-xs text-gray-600 uppercase">Date</th>
-                          <th className="py-3 px-4 font-semibold text-xs text-gray-600 uppercase">Description</th>
-                          <th className="py-3 px-4 font-semibold text-xs text-gray-600 uppercase">Category</th>
-                          <th className="py-3 px-4 font-semibold text-xs text-gray-600 uppercase text-right">Amount</th>
+                          <th className="py-3 px-4 font-semibold text-xs text-slate-600 dark:text-slate-300 uppercase">Date</th>
+                          <th className="py-3 px-4 font-semibold text-xs text-slate-600 dark:text-slate-300 uppercase">Description</th>
+                          <th className="py-3 px-4 font-semibold text-xs text-slate-600 dark:text-slate-300 uppercase">Category</th>
+                          <th className="py-3 px-4 font-semibold text-xs text-slate-600 dark:text-slate-300 uppercase text-right">Amount</th>
                         </tr>
                       </thead>
-                      <tbody>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                         {importedTransactions.map((tx, idx) => (
-                          <tr key={tx.id} className="border-t border-gray-100 hover:bg-gray-50">
-                            <td className="py-3 px-4 text-sm text-gray-600">{tx.date}</td>
-                            <td className="py-3 px-4 text-sm font-medium text-gray-900 truncate max-w-[200px]">{tx.description}</td>
+                          <tr key={tx.id}>
+                            <td className="py-3 px-4 text-sm text-slate-600 dark:text-slate-400">{tx.date}</td>
+                            <td className="py-3 px-4 text-sm font-medium text-slate-900 dark:text-white truncate max-w-[200px]">{tx.description}</td>
                             <td className="py-3 px-4 text-sm">
-                              <select 
-                                value={tx.category} 
+                              <select
+                                value={tx.category}
                                 onChange={(e) => {
                                   const updated = [...importedTransactions];
                                   updated[idx].category = e.target.value;
                                   setImportedTransactions(updated);
                                 }}
-                                className="bg-gray-50 border border-gray-200 rounded px-2 py-1 text-xs"
+                                className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded px-2 py-1 text-xs"
                               >
-                                {CATEGORIES.map(cat => <option key={cat} value={cat}>{cat}</option>)}
+                                {CATEGORIES.map((cat) => (
+                                  <option key={cat} value={cat}>
+                                    {cat}
+                                  </option>
+                                ))}
                               </select>
                             </td>
-                            <td className="py-3 px-4 text-sm font-bold text-gray-900 text-right">${parseFloat(tx.amount).toFixed(2)}</td>
+                            <td className="py-3 px-4 text-sm font-bold tabular-nums text-slate-900 dark:text-white text-right">
+                              {formatMoney(parseFloat(tx.amount) || 0, currency, 2)}
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -689,20 +1201,20 @@ const BudgetAnalyzer: React.FC = () => {
               )}
             </div>
 
-            <div className="p-6 border-t border-gray-100 flex justify-between gap-4">
-              <button 
+            <div className="p-6 border-t border-slate-100 dark:border-slate-800 flex justify-between gap-4">
+              <button
                 onClick={() => {
                   setImportStep('upload');
                   setImportedTransactions([]);
-                }} 
-                className="px-4 py-2 text-gray-600 hover:text-gray-900 font-medium"
+                }}
+                className="px-4 py-2 text-slate-600 dark:text-slate-300 hover:text-slate-900 font-medium"
               >
                 {importStep === 'review' ? 'Back' : 'Cancel'}
               </button>
               {importStep === 'review' && (
-                <button 
-                  onClick={confirmImport} 
-                  className="px-6 py-2 bg-emerald-600 text-white rounded-lg font-bold hover:bg-emerald-700 transition-all shadow-lg hover:shadow-emerald-200"
+                <button
+                  onClick={confirmImport}
+                  className="px-6 py-2 bg-emerald-600 text-white rounded-xl font-bold hover:bg-emerald-700 transition-all shadow-lg"
                 >
                   Import {importedTransactions.length} Transactions
                 </button>
@@ -712,7 +1224,6 @@ const BudgetAnalyzer: React.FC = () => {
         </div>
       )}
     </div>
-
   );
 };
 

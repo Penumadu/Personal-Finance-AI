@@ -51,21 +51,24 @@ export const SAMPLE_INCOME = [
     source_type: 'salary',
     source_name: 'Senior Software Engineer',
     amount: '8500',
-    frequency: 'monthly'
+    frequency: 'monthly',
+    earner: 'Primary Earner'
   },
   {
     id: 'sample-inc-2',
     source_type: 'freelance',
     source_name: 'Consulting Gigs',
     amount: '1200',
-    frequency: 'monthly'
+    frequency: 'monthly',
+    earner: 'Partner'
   },
   {
     id: 'sample-inc-3',
     source_type: 'rental',
     source_name: 'Basement Suite',
     amount: '1500',
-    frequency: 'monthly'
+    frequency: 'monthly',
+    earner: 'Household'
   }
 ];
 
@@ -165,12 +168,71 @@ export const SAMPLE_TRANSACTIONS = [
 ];
 
 export const SAMPLE_BUDGETS = [
-  { category: 'Housing', limit: '2000' },
-  { category: 'Food', limit: '600' },
-  { category: 'Transportation', limit: '400' },
-  { category: 'Utilities', limit: '300' },
+  { category: 'Housing', limit: '6800' },
+  { category: 'Food', limit: '1100' },
+  { category: 'Transportation', limit: '450' },
+  { category: 'Utilities', limit: '450' },
+  { category: 'Childcare & Family', limit: '500' },
+  { category: 'Insurance', limit: '250' },
   { category: 'Entertainment', limit: '200' },
   { category: 'Shopping', limit: '300' },
   { category: 'Healthcare', limit: '200' },
   { category: 'Other', limit: '200' },
+];
+
+export const SAMPLE_RECURRING_BILLS = [
+  {
+    id: 'bill-1',
+    name: 'Groceries',
+    category: 'Food',
+    amount: '850',
+    frequency: 'monthly' as const,
+    essential: true,
+    dueDay: '1'
+  },
+  {
+    id: 'bill-2',
+    name: 'Hydro & Water',
+    category: 'Utilities',
+    amount: '220',
+    frequency: 'monthly' as const,
+    essential: true,
+    dueDay: '15'
+  },
+  {
+    id: 'bill-3',
+    name: 'Internet & Family Mobile',
+    category: 'Utilities',
+    amount: '165',
+    frequency: 'monthly' as const,
+    essential: true,
+    dueDay: '20'
+  },
+  {
+    id: 'bill-4',
+    name: 'Auto Insurance',
+    category: 'Transportation',
+    amount: '240',
+    frequency: 'monthly' as const,
+    essential: true,
+    dueDay: '5'
+  },
+  {
+    id: 'bill-5',
+    name: 'Childcare & Kids Activities',
+    category: 'Childcare & Family',
+    amount: '450',
+    frequency: 'monthly' as const,
+    essential: true,
+    dueDay: '1'
+  },
+  {
+    id: 'bill-6',
+    name: 'Streaming & Subscriptions',
+    category: 'Entertainment',
+    amount: '65',
+    frequency: 'monthly' as const,
+    essential: false,
+    dueDay: '12'
+  }
 ];

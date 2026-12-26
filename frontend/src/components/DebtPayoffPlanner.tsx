@@ -6,6 +6,7 @@ import { PageHeader } from './ui/PageHeader';
 import { Modal } from './ui/Modal';
 import { ChartTooltip } from './ui/ChartTooltip';
 import { useFinance, DebtItem } from '../context/FinanceContext';
+import { formatMoney } from '../lib/financeMath';
 
 type Debt = DebtItem;
 
@@ -85,9 +86,11 @@ const simulatePayoff = (debts: Debt[], monthlyBudget: number, strategy: 'avalanc
 };
 
 const DebtPayoffPlanner: React.FC = () => {
-  const { debts, addDebt: addDebtToStore, updateDebt: updateDebtInStore, removeDebt: removeDebtFromStore } = useFinance();
+  const { debts, creditCards, addDebt: addDebtToStore, updateDebt: updateDebtInStore, removeDebt: removeDebtFromStore, preferences } = useFinance();
+  const currency = preferences.currency;
+  const [includeCreditCards, setIncludeCreditCards] = useState(true);
 
-  const [monthlyBudget, setMonthlyBudget] = useState('800');
+  const [monthlyBudget, setMonthlyBudget] = useState('1200');
   const [strategy, setStrategy] = useState<'avalanche' | 'snowball'>('avalanche');
   const [result, setResult] = useState<any>(null);
   const [showAddModal, setShowAddModal] = useState(false);
@@ -97,12 +100,28 @@ const DebtPayoffPlanner: React.FC = () => {
     id: '', name: '', balance: '', interest_rate: '', minimum_payment: ''
   });
 
+  const combinedDebts: (Debt & { isCard?: boolean })[] = [
+    ...debts,
+    ...(includeCreditCards
+      ? creditCards
+          .filter((cc) => (parseFloat(cc.balance) || 0) > 0)
+          .map((cc) => ({
+            id: `cc-${cc.id}`,
+            name: cc.card_name,
+            balance: cc.balance,
+            interest_rate: cc.apr,
+            minimum_payment: String(Math.round(Math.max(25, (parseFloat(cc.balance) || 0) * 0.03))),
+            isCard: true,
+          }))
+      : []),
+  ];
+
   const calculatePayoff = () => {
-    if (debts.length === 0) return;
+    if (combinedDebts.length === 0) return;
     const budget = parseFloat(monthlyBudget) || 0;
-    const primary = simulatePayoff(debts, budget, strategy);
+    const primary = simulatePayoff(combinedDebts, budget, strategy);
     const otherStrategy = strategy === 'avalanche' ? 'snowball' : 'avalanche';
-    const comparison = simulatePayoff(debts, budget, otherStrategy);
+    const comparison = simulatePayoff(combinedDebts, budget, otherStrategy);
     setResult({
       ...primary,
       comparisonInterestDiff: comparison.total_interest - primary.total_interest,
@@ -175,22 +194,45 @@ const DebtPayoffPlanner: React.FC = () => {
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <Card title="Your Debts">
+        <Card
+          title="Your Debts"
+          subtitle="Loans and optional active credit cards"
+          headerAction={
+            <label className="flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={includeCreditCards}
+                onChange={(e) => setIncludeCreditCards(e.target.checked)}
+                className="h-3.5 w-3.5 accent-blue-600"
+              />
+              Include Credit Cards
+            </label>
+          }
+        >
           <div className="space-y-3">
-            {debts.map((debt, index) => (
+            {combinedDebts.map((debt, index) => (
               <div key={debt.id} className="p-4 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700/80 relative group">
                 <div className="flex items-center justify-between mb-2">
-                  <h4 className="font-semibold text-slate-900 dark:text-white">{debt.name}</h4>
+                  <div className="flex items-center gap-2">
+                    <h4 className="font-semibold text-slate-900 dark:text-white">{debt.name}</h4>
+                    <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${debt.isCard ? 'bg-purple-100 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300' : 'bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'}`}>
+                      {debt.isCard ? 'Card' : 'Loan'}
+                    </span>
+                  </div>
                   <div className="flex items-center gap-1.5">
-                    <span className="text-xs bg-red-100 text-red-700 px-2 py-0.5 rounded-full">#{index + 1}</span>
-                    <button onClick={() => openEditDebt(debt)} className="p-1 text-slate-400 hover:text-blue-600 rounded-lg" title="Edit debt"><Pencil className="w-3.5 h-3.5" /></button>
-                    <button onClick={() => removeDebt(debt.id)} className="p-1 text-slate-400 hover:text-red-600 rounded-lg" title="Delete debt"><X className="w-4 h-4" /></button>
+                    <span className="text-xs bg-red-100 dark:bg-red-950/60 text-red-700 dark:text-red-300 px-2 py-0.5 rounded-full">#{index + 1}</span>
+                    {!debt.isCard && (
+                      <>
+                        <button onClick={() => openEditDebt(debt)} className="p-1 text-slate-400 hover:text-blue-600 rounded-lg" title="Edit debt"><Pencil className="w-3.5 h-3.5" /></button>
+                        <button onClick={() => removeDebt(debt.id)} className="p-1 text-slate-400 hover:text-red-600 rounded-lg" title="Delete debt"><X className="w-4 h-4" /></button>
+                      </>
+                    )}
                   </div>
                 </div>
-                <div className="grid grid-cols-3 gap-2 text-sm">
-                  <div><p className="text-gray-500">Balance</p><p className="font-semibold">${parseFloat(debt.balance).toLocaleString()}</p></div>
-                  <div><p className="text-gray-500">APR</p><p className="font-semibold">{debt.interest_rate}%</p></div>
-                  <div><p className="text-gray-500">Min Payment</p><p className="font-semibold">${debt.minimum_payment}</p></div>
+                <div className="grid grid-cols-3 gap-2 text-sm tabular-nums">
+                  <div><p className="text-xs text-slate-500 dark:text-slate-400">Balance</p><p className="font-semibold text-slate-900 dark:text-white">{formatMoney(parseFloat(debt.balance) || 0, currency)}</p></div>
+                  <div><p className="text-xs text-slate-500 dark:text-slate-400">APR</p><p className="font-semibold text-slate-900 dark:text-white">{debt.interest_rate}%</p></div>
+                  <div><p className="text-xs text-slate-500 dark:text-slate-400">Min Payment</p><p className="font-semibold text-slate-900 dark:text-white">{formatMoney(parseFloat(debt.minimum_payment) || 0, currency)}</p></div>
                 </div>
               </div>
             ))}

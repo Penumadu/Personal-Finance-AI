@@ -27,35 +27,59 @@ class DebtService:
         month = 0
         remaining_budget = monthly_budget
         
-        while any(b > 0 for b in balances.values()) and month < 360:
+        while any(b > 0.01 for b in balances.values()) and month < 360:
             month += 1
             month_payments = {}
             month_remaining = {}
-            
+            interest_map = {}
+
+            # 1. Accrue monthly interest on all active debts
             for debt in sorted_debts:
                 debt_id = debt["id"]
-                if balances[debt_id] <= 0:
-                    month_remaining[debt_id] = 0
-                    month_payments[debt_id] = 0
+                if balances[debt_id] <= 0.01:
+                    balances[debt_id] = 0.0
+                    interest_map[debt_id] = 0.0
+                    month_payments[debt_id] = 0.0
                     continue
-                
                 monthly_rate = debt["interest_rate"] / 100 / 12
                 interest = balances[debt_id] * monthly_rate
                 total_interest_paid += interest
-                
-                payment = min(debt["minimum_payment"], balances[debt_id] + interest)
-                
-                if debt_id == sorted_debts[0]["id"] and remaining_budget > debt["minimum_payment"]:
-                    extra= min(remaining_budget - debt["minimum_payment"], balances[debt_id] - payment + interest)
-                    payment += max(0, extra)
-                
-                payment = min(payment, balances[debt_id] + interest)
-                balances[debt_id] = max(0, balances[debt_id] + interest - payment)
-                month_payments[debt_id] = round(payment, 2)
+                balances[debt_id] += interest
+                interest_map[debt_id] = interest
+                month_payments[debt_id] = 0.0
+
+            # 2. Pay minimum payments on all active debts first
+            total_min = sum(d["minimum_payment"] for d in sorted_debts if balances[d["id"]] > 0.01)
+            remaining_budget = max(monthly_budget, total_min)
+            for debt in sorted_debts:
+                debt_id = debt["id"]
+                if balances[debt_id] <= 0.01:
+                    continue
+                pay = min(debt["minimum_payment"], balances[debt_id], remaining_budget)
+                balances[debt_id] = max(0.0, balances[debt_id] - pay)
+                month_payments[debt_id] += pay
+                remaining_budget -= pay
+
+            # 3. Roll over all remaining / freed budget to top-priority active debt(s)
+            for debt in sorted_debts:
+                if remaining_budget <= 0.01:
+                    break
+                debt_id = debt["id"]
+                if balances[debt_id] <= 0.01:
+                    continue
+                extra = min(balances[debt_id], remaining_budget)
+                balances[debt_id] = max(0.0, balances[debt_id] - extra)
+                month_payments[debt_id] += extra
+                remaining_budget -= extra
+
+            for debt in sorted_debts:
+                debt_id = debt["id"]
+                if balances[debt_id] <= 0.01:
+                    balances[debt_id] = 0.0
+                month_payments[debt_id] = round(month_payments[debt_id], 2)
                 month_remaining[debt_id] = round(balances[debt_id], 2)
-            
+
             projections.append({"month": month, "payments": month_payments, "remaining": month_remaining})
-            remaining_budget = monthly_budget
         
         milestones = self._calculate_milestones(projections, sorted_debts)
         payoff_date = datetime.now() + timedelta(days=30 * month)

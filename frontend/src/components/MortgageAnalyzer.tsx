@@ -1,31 +1,61 @@
-import React, { useState, useEffect } from 'react';
-import { XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar, AreaChart, Area, Legend } from 'recharts';
-import { DollarSign, Home, Building2, TrendingDown, Globe, Info, Leaf, BarChart3, X, Pencil } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  AreaChart,
+  Area,
+  Legend,
+} from 'recharts';
+import {
+  DollarSign,
+  Home,
+  Building2,
+  TrendingDown,
+  Globe,
+  Info,
+  Leaf,
+  BarChart3,
+  X,
+  Pencil,
+  Calendar,
+  Download,
+  RotateCcw,
+  Calculator,
+} from 'lucide-react';
 import Card from './ui/Card';
 import { PageHeader, SegmentedTabs } from './ui/PageHeader';
 import { Modal } from './ui/Modal';
 import { ChartTooltip } from './ui/ChartTooltip';
 import { useFinance, MortgageItem } from '../context/FinanceContext';
-import { getEffectiveMonthlyRate, calculateMortgagePayment, getPropertyMonthlyExpenses } from '../lib/financeMath';
+import {
+  calculateMortgagePayment,
+  getPropertyMonthlyExpenses,
+  getMortgageSnapshotAsOf,
+  buildMortgageAmortizationSchedule,
+  formatMoney,
+  formatDateSafe,
+  getYearMonthKey,
+} from '../lib/financeMath';
 
 type Property = MortgageItem;
 
 const MortgageAnalyzer: React.FC = () => {
-  const { mortgages: properties, addMortgage, updateMortgage, removeMortgage } = useFinance();
+  const { mortgages: properties, addMortgage, updateMortgage, removeMortgage, preferences } = useFinance();
+  const currency = preferences.currency;
   const [selectedProperty, setSelectedProperty] = useState<Property | null>(properties[0] || null);
   const [extraMonthly, setExtraMonthly] = useState<number>(250);
   const [annualLumpSum, setAnnualLumpSum] = useState<number>(2000);
   const [editingPropertyId, setEditingPropertyId] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (properties.length > 0 && (!selectedProperty || !properties.some((p) => p.id === selectedProperty.id))) {
-      setSelectedProperty(properties[0]);
-    } else if (properties.length === 0) {
-      setSelectedProperty(null);
-    }
-  }, [properties, selectedProperty]);
-  const [activeTab, setActiveTab] = useState<'overview' | 'analysis' | 'forecast'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'analysis' | 'schedule' | 'forecast'>('overview');
   const [showAddProperty, setShowAddProperty] = useState(false);
+  const [scheduleYear, setScheduleYear] = useState<string>('ALL');
+  const [inspectMonthIndex, setInspectMonthIndex] = useState<number | null>(null);
+
   const [newProperty, setNewProperty] = useState<Partial<Property>>({
     name: '',
     address: '',
@@ -41,215 +71,208 @@ const MortgageAnalyzer: React.FC = () => {
     termMonths: '300',
     loanType: 'fixed',
     renewalDate: '',
-    paymentFrequency: 'monthly'
+    paymentFrequency: 'monthly',
+    balanceAsOfDate: '',
   });
+
+  useEffect(() => {
+    if (properties.length > 0 && (!selectedProperty || !properties.some((p) => p.id === selectedProperty.id))) {
+      setSelectedProperty(properties[0]);
+      setInspectMonthIndex(null);
+      setScheduleYear('ALL');
+    } else if (properties.length === 0) {
+      setSelectedProperty(null);
+    }
+  }, [properties, selectedProperty]);
+
+  const currentMonthKey = getYearMonthKey(new Date());
+
+  // Live snapshots as of today for every property
+  const snapshotsById = useMemo(() => {
+    const map: Record<string, ReturnType<typeof getMortgageSnapshotAsOf>> = {};
+    properties.forEach((p) => {
+      map[p.id] = getMortgageSnapshotAsOf(p);
+    });
+    return map;
+  }, [properties]);
+
+  const selectedSnapshot = selectedProperty ? snapshotsById[selectedProperty.id] || getMortgageSnapshotAsOf(selectedProperty) : null;
+
+  // Point-in-time inspected row (defaults to today's month)
+  const inspectedRow = useMemo(() => {
+    if (!selectedSnapshot || selectedSnapshot.schedule.length === 0) return null;
+    if (inspectMonthIndex !== null) {
+      return selectedSnapshot.schedule[Math.min(Math.max(0, inspectMonthIndex - 1), selectedSnapshot.schedule.length - 1)] || null;
+    }
+    const idx = Math.max(0, Math.min(selectedSnapshot.monthsElapsed - 1, selectedSnapshot.schedule.length - 1));
+    return selectedSnapshot.monthsElapsed > 0 ? selectedSnapshot.schedule[idx] : selectedSnapshot.schedule[0];
+  }, [selectedSnapshot, inspectMonthIndex]);
+
+  const activeInspectMonth = inspectMonthIndex !== null ? inspectMonthIndex : (selectedSnapshot?.monthsElapsed || 0);
+  const isInspectingToday = inspectMonthIndex === null || inspectMonthIndex === selectedSnapshot?.monthsElapsed;
 
   // Market forecast data
   const marketForecast = [
-    { month: 'Q2 2026', fixedRate: 5.5, variableRate: 4.8, trend: 'stable' },
-    { month: 'Q3 2026', fixedRate: 5.4, variableRate: 4.6, trend: 'dropping' },
-    { month: 'Q4 2026', fixedRate: 5.3, variableRate: 4.5, trend: 'dropping' },
-    { month: 'Q1 2027', fixedRate: 5.2, variableRate: 4.4, trend: 'dropping' },
-    { month: 'Q2 2027', fixedRate: 5.1, variableRate: 4.3, trend: 'stable' }
+    { month: 'Q1 2027', fixedRate: 5.15, variableRate: 4.55 },
+    { month: 'Q2 2027', fixedRate: 5.05, variableRate: 4.40 },
+    { month: 'Q3 2027', fixedRate: 4.95, variableRate: 4.25 },
+    { month: 'Q4 2027', fixedRate: 4.85, variableRate: 4.15 },
+    { month: 'Q1 2028', fixedRate: 4.75, variableRate: 4.10 },
   ];
 
   const geopoliticalNotes = [
-    { topic: 'US-Canada Trade Relations', impact: 'Stable', note: 'Recent trade deals maintaining steady rates' },
-    { topic: 'Bank of Canada Policy', impact: 'Rate Cuts Expected', note: 'BoC signaling 2-3 rate cuts in 2026' },
-    { topic: 'Global Economic Slowdown', impact: 'Downward Pressure', note: 'Recession concerns may accelerate rate cuts' },
-    { topic: 'Housing Market', impact: 'Moderate', note: 'Cooling market may push lenders to offer better deals' }
+    { topic: 'Bank of Canada Policy', impact: 'Rate Cuts Expected', note: 'Gradual easing cycle keeps downward pressure on variable rates and renewals.' },
+    { topic: 'US-Canada Trade Relations', impact: 'Stable', note: 'Steady cross-border trade supports predictable bond yields for fixed rates.' },
+    { topic: 'Inflation Trajectory', impact: 'Moderate', note: 'CPI near the 2% target gives central banks room to maintain accommodative rates.' },
+    { topic: 'Housing Inventory', impact: 'Downward Pressure', note: 'Higher urban supply encourages lenders to compete aggressively on renewal discounts.' },
   ];
 
-  const calculateEMI = (principal: number, rate: number, months: number, loanType: Property['loanType'] = 'fixed') => {
-    return calculateMortgagePayment(principal, rate, months, loanType);
-  };
-
-  const getAmortizationData = (property: Property) => {
-    const data = [];
-    let balance = parseFloat(property.currentBalance) || 0;
-    const monthlyRate = getEffectiveMonthlyRate(parseFloat(property.interestRate) || 0, property.loanType);
-    const payment = parseFloat(property.monthlyPayment) || 0;
-    const totalMonths = parseInt(property.termMonths) || 300;
-    
-    for (let i = 0; i <= Math.min(60, totalMonths); i += 6) {
-      if (i === 0) {
-        data.push({ month: 'Start', principal: Math.round(balance), interest: 0, balance: Math.round(balance) });
-        continue;
+  const getProgressionChartData = (property: Property) => {
+    const snap = snapshotsById[property.id] || getMortgageSnapshotAsOf(property);
+    const sched = snap.schedule;
+    if (sched.length === 0) return [];
+    const step = sched.length > 180 ? 12 : sched.length > 96 ? 6 : 3;
+    const points: { label: string; balance: number; equity: number }[] = [
+      {
+        label: 'Start',
+        balance: Math.round(snap.originalBalance),
+        equity: Math.max(0, Math.round(snap.propertyValue - snap.originalBalance)),
+      },
+    ];
+    for (let i = 0; i < sched.length; i++) {
+      if ((i + 1) % step === 0 || i === sched.length - 1 || sched[i].dateISO.slice(0, 7) === currentMonthKey) {
+        points.push({
+          label: sched[i].label,
+          balance: Math.round(sched[i].closingBalance),
+          equity: Math.round(sched[i].equity),
+        });
       }
-      
-      let yearlyPrincipal = 0;
-      let yearlyInterest = 0;
-      
-      for (let m = 0; m < 6; m++) {
-        if (balance <= 0) break;
-        const interest = balance * monthlyRate;
-        const actualPayment = Math.min(payment, balance + interest);
-        const principalPaid = Math.max(0, actualPayment - interest);
-        yearlyInterest += interest;
-        yearlyPrincipal += principalPaid;
-        balance = Math.max(0, balance - principalPaid);
-      }
-      
-      data.push({
-        month: `Month ${i}`,
-        principal: Math.round(yearlyPrincipal),
-        interest: Math.round(yearlyInterest),
-        balance: Math.round(balance)
-      });
     }
-    return data;
-  };
-
-  const getEMIBreakdown = (property: Property) => {
-    const principal = parseFloat(property.currentBalance) || 0;
-    const rate = parseFloat(property.interestRate) || 0;
-    const monthlyRate = getEffectiveMonthlyRate(rate, property.loanType);
-    const termMonths = parseInt(property.termMonths) || 300;
-    const emi = calculateEMI(principal, rate, termMonths, property.loanType);
-    const firstMonthInterest = principal * monthlyRate;
-    const firstMonthPrincipal = Math.max(0, emi - firstMonthInterest);
-    
-    return {
-      emi: emi.toFixed(2),
-      principal: firstMonthPrincipal.toFixed(2),
-      interest: firstMonthInterest.toFixed(2),
-      totalInterest: Math.max(0, emi * termMonths - principal).toFixed(2),
-      totalPayment: (emi * termMonths).toFixed(2)
-    };
+    return points;
   };
 
   const simulatePrepayment = (property: Property, extraMo: number, lumpSumYr: number) => {
-    const startBal = parseFloat(property.currentBalance) || 0;
-    const monthlyRate = getEffectiveMonthlyRate(parseFloat(property.interestRate) || 0, property.loanType);
-    const basePayment = parseFloat(property.monthlyPayment) || calculateEMI(startBal, parseFloat(property.interestRate) || 0, parseInt(property.termMonths) || 300, property.loanType);
-
-    const runSim = (extra: number, lump: number) => {
-      let bal = startBal;
-      let months = 0;
-      let interestPaid = 0;
-      while (bal > 0.01 && months < 480) {
-        months++;
-        const interest = bal * monthlyRate;
-        interestPaid += interest;
-        let pay = basePayment + extra + (months % 12 === 0 ? lump : 0);
-        pay = Math.min(pay, bal + interest);
-        bal = Math.max(0, bal + interest - pay);
-      }
-      return { months, interestPaid: Math.round(interestPaid) };
-    };
-
-    const baseline = runSim(0, 0);
-    const accelerated = runSim(extraMo, lumpSumYr);
+    const baseSched = buildMortgageAmortizationSchedule(property, 0, 0);
+    const accelSched = buildMortgageAmortizationSchedule(property, extraMo, lumpSumYr);
+    const baseInterest = baseSched.length > 0 ? baseSched[baseSched.length - 1].cumulativeInterest : 0;
+    const accelInterest = accelSched.length > 0 ? accelSched[accelSched.length - 1].cumulativeInterest : 0;
     return {
-      baselineMonths: baseline.months,
-      acceleratedMonths: accelerated.months,
-      monthsSaved: Math.max(0, baseline.months - accelerated.months),
-      interestSaved: Math.max(0, baseline.interestPaid - accelerated.interestPaid),
+      baselineMonths: baseSched.length,
+      acceleratedMonths: accelSched.length,
+      monthsSaved: Math.max(0, baseSched.length - accelSched.length),
+      interestSaved: Math.max(0, Math.round(baseInterest - accelInterest)),
     };
   };
 
   const getRefinanceRecommendations = (property: Property) => {
     const recommendations: any[] = [];
-    const currentRate = parseFloat(property.interestRate);
-    const balance = parseFloat(property.currentBalance);
-    const marketRate = 4.85; // Current demo market rate
+    const snap = snapshotsById[property.id] || getMortgageSnapshotAsOf(property);
+    const currentRate = parseFloat(property.interestRate) || 0;
+    const balance = snap.liveBalance;
+    const marketRate = 4.85;
     const renewalDate = new Date(property.renewalDate);
-    const monthsToRenewal = Math.max(0, Math.round((renewalDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24 * 30)));
+    const monthsToRenewal = isNaN(renewalDate.getTime())
+      ? 24
+      : Math.max(0, Math.round((renewalDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24 * 30)));
 
-    // 1. Refinance Recommendation
-    if (currentRate > marketRate + 0.5) {
+    if (currentRate > marketRate + 0.5 && balance > 0) {
       const monthlySavings = (balance * (currentRate - marketRate) / 100) / 12;
       const yearlySavings = monthlySavings * 12;
-      const totalInterestSaved = monthlySavings * 60; // Estimate over a 5-year term
+      const totalInterestSaved = monthlySavings * 60;
       const estClosingCosts = 2500;
 
       if (monthsToRenewal >= 6) {
         const estimatedPenalty = Math.round(balance * 0.03);
-        const breakEvenMonths = Math.ceil((estClosingCosts + estimatedPenalty) / monthlySavings);
-
+        const breakEvenMonths = monthlySavings > 0 ? Math.ceil((estClosingCosts + estimatedPenalty) / monthlySavings) : 99;
         recommendations.push({
           type: 'high_rate',
           title: 'Refinance Opportunity',
-          description: `Your rate of ${currentRate}% is significantly above market (~${marketRate}%). Refinancing now could lock in lower payments for the next 5 years.`,
-          potential: Math.round(monthlySavings).toString(),
+          description: `Your rate of ${currentRate}% is above today's market (~${marketRate}%) on your live balance of ${formatMoney(balance, currency)}.`,
+          potential: Math.round(monthlySavings),
           impactLabel: 'per month',
           steps: [
-            'Request a payout statement to confirm your exact prepayment penalty.',
-            `Shop rates at RateHub.ca or Nesto — target ~${marketRate}% for a 5-year fixed.`,
-            `Verify break-even: With a ~$${estimatedPenalty.toLocaleString()} penalty, you need ~${breakEvenMonths} months to start saving.`,
-            'Ask for a "blend-and-extend" to potentially avoid the full penalty.'
+            'Request a payout statement to confirm your exact prepayment penalty (IRD or 3 months interest).',
+            `Compare quotes at RateHub.ca or Nesto — target ~${marketRate}% for a 5-year fixed.`,
+            `Verify break-even: With ~${formatMoney(estimatedPenalty, currency)} penalty, break-even is ~${breakEvenMonths} months.`,
+            'Ask your current lender about a "blend-and-extend" to reduce early break penalties.',
           ],
           breakdown: [
-            { label: 'Monthly Savings', value: `$${Math.round(monthlySavings).toLocaleString()}` },
-            { label: 'Yearly Savings', value: `$${Math.round(yearlySavings).toLocaleString()}` },
-            { label: 'Est. Penalty', value: `$${estimatedPenalty.toLocaleString()}` },
-            { label: 'Break-Even', value: `${breakEvenMonths} months` }
-          ]
+            { label: 'Monthly Savings', value: formatMoney(monthlySavings, currency) },
+            { label: 'Yearly Savings', value: formatMoney(yearlySavings, currency) },
+            { label: 'Est. Penalty', value: formatMoney(estimatedPenalty, currency) },
+            { label: 'Break-Even', value: `${breakEvenMonths} months` },
+          ],
         });
       } else {
         recommendations.push({
           type: 'high_rate',
           title: 'Immediate Renewal Strategy',
-          description: `Your mortgage renews in ${monthsToRenewal} months. This is the perfect time to switch lenders for a better rate with ZERO penalty.`,
-          potential: Math.round(monthlySavings).toString(),
+          description: `Your mortgage renews in ${monthsToRenewal} months. Switch lenders at renewal for a lower rate with ZERO prepayment penalty.`,
+          potential: Math.round(monthlySavings),
           impactLabel: 'per month',
           steps: [
-            'Do not sign your bank\'s auto-renewal notice — it\'s rarely the best rate.',
-            'Get a rate hold today (lenders allow this 120 days before renewal).',
-            'Compare your bank\'s offer against a mortgage broker or digital lender (Nesto).',
-            'Target a rate below 4.9% for a 5-year fixed term.'
+            'Never auto-renew at your bank\'s posted rate — always compare competing quotes.',
+            'Lock in a 120-day rate hold now to protect against rate spikes.',
+            'Compare a broker (Dominion Lending), digital lender (Nesto), and your current bank.',
           ],
           breakdown: [
             { label: 'Months to Renewal', value: `${monthsToRenewal}` },
-            { label: 'Monthly Savings', value: `$${Math.round(monthlySavings).toLocaleString()}` },
+            { label: 'Balance at Renewal', value: formatMoney(snap.balanceAtRenewal || balance, currency) },
             { label: 'Prepayment Penalty', value: '$0 (at renewal)' },
-            { label: '5-Year Savings', value: `$${Math.round(totalInterestSaved).toLocaleString()}` }
-          ]
+            { label: '5-Year Savings', value: formatMoney(totalInterestSaved, currency) },
+          ],
         });
       }
     }
 
-    // 2. Accelerated Payments
-    if (property.paymentFrequency === 'monthly') {
+    if (property.paymentFrequency === 'monthly' && balance > 0) {
+      const accelSim = simulatePrepayment({ ...property, paymentFrequency: 'accelerated' }, 0, 0);
+      const baseSched = buildMortgageAmortizationSchedule(property, 0, 0);
+      const baseInterest = baseSched.length > 0 ? baseSched[baseSched.length - 1].cumulativeInterest : 0;
+      const accelSched = buildMortgageAmortizationSchedule({ ...property, paymentFrequency: 'accelerated' }, 0, 0);
+      const accelInterest = accelSched.length > 0 ? accelSched[accelSched.length - 1].cumulativeInterest : 0;
+      const exactSaved = Math.max(0, Math.round(baseInterest - accelInterest));
+      const exactMonthsSaved = Math.max(0, baseSched.length - accelSched.length);
+
       recommendations.push({
         type: 'accelerate',
         title: 'Switch to Accelerated Bi-Weekly',
-        description: 'By paying half your monthly amount every two weeks, you make one extra monthly payment per year, shaving years off your mortgage.',
-        potential: '45000',
+        description: 'Paying half your monthly payment every two weeks equals one extra full payment per year, calculated specifically for this mortgage.',
+        potential: exactSaved,
         impactLabel: 'interest saved',
         steps: [
-          'Contact your lender to change your payment frequency.',
-          'Align the new payment dates with your bi-weekly paycheques.',
-          'Ensure your budget can handle the slight increase in annual total paid.'
+          'Contact your lender to switch payment frequency to Accelerated Bi-Weekly.',
+          'Align withdrawals with your family paycheques for easier budgeting.',
+          `This shaves ~${(exactMonthsSaved / 12).toFixed(1)} years off your remaining amortization.`,
         ],
         breakdown: [
           { label: 'Extra Payment/Year', value: '1 Full Payment' },
-          { label: 'Time Saved', value: '~4.2 Years' },
-          { label: 'Total Interest Saved', value: '~$45,000+' }
-        ]
+          { label: 'Time Saved', value: `${(exactMonthsSaved / 12).toFixed(1)} yrs` },
+          { label: 'New Payoff', value: accelSched[accelSched.length - 1]?.label || `${accelSim.acceleratedMonths} mo` },
+          { label: 'Total Interest Saved', value: formatMoney(exactSaved, currency) },
+        ],
       });
     }
 
-    // 3. Equity / HELOC
-    const ltv = (balance / parseFloat(property.propertyValue)) * 100;
-    if (ltv < 65) {
-      const availableEquity = Math.round(parseFloat(property.propertyValue) * 0.8 - balance);
+    const propVal = parseFloat(property.propertyValue || '0') || 0;
+    const ltv = propVal > 0 ? (balance / propVal) * 100 : 100;
+    if (ltv < 65 && propVal > 0) {
+      const availableEquity = Math.round(propVal * 0.8 - balance);
       recommendations.push({
         type: 'equity_access',
-        title: 'Strategic Equity Access',
-        description: `You have over ${Math.round(100 - ltv)}% equity. You could access up to $${availableEquity.toLocaleString()} for investments or home improvements.`,
-        potential: availableEquity.toString(),
-        impactLabel: 'available',
+        title: 'Healthy Home Equity Available',
+        description: `With ${(100 - ltv).toFixed(0)}% equity today (${formatMoney(snap.equityToday, currency)}), you have borrowing capacity up to ${formatMoney(availableEquity, currency)} if ever needed.`,
+        potential: availableEquity,
+        impactLabel: 'available (HELOC)',
         steps: [
-          'Apply for a HELOC (Home Equity Line of Credit) while interest rates are stabilizing.',
-          'Use funds only for value-adding renovations or high-return investments.',
-          'Keep the HELOC at $0 balance if not needed — it serves as a great emergency backup.'
+          'Keep an emergency HELOC only as a low-cost backup — avoid carrying balances for wants.',
+          'Use equity strictly for value-adding renovations or disciplined investments.',
         ],
         breakdown: [
-          { label: 'LTV Ratio', value: `${ltv.toFixed(1)}%` },
-          { label: 'Available Equity', value: `$${availableEquity.toLocaleString()}` },
-          { label: 'Typical HELOC Rate', value: 'Prime + 0.5%' }
-        ]
+          { label: 'Live LTV Ratio', value: `${ltv.toFixed(1)}%` },
+          { label: 'Available Equity (80% LTV)', value: formatMoney(availableEquity, currency) },
+          { label: 'Typical HELOC Rate', value: 'Prime + 0.5%' },
+        ],
       });
     }
 
@@ -259,10 +282,22 @@ const MortgageAnalyzer: React.FC = () => {
   const openAddProperty = () => {
     setEditingPropertyId(null);
     setNewProperty({
-      name: '', address: '', propertyValue: '', currentBalance: '',
-      interestRate: '', monthlyPayment: '', propertyTaxAnnual: '', homeInsuranceMonthly: '', hoaMonthly: '', originalAmount: '',
-      startDate: '', termMonths: '300', loanType: 'fixed',
-      renewalDate: '', paymentFrequency: 'monthly'
+      name: '',
+      address: '',
+      propertyValue: '',
+      currentBalance: '',
+      interestRate: '',
+      monthlyPayment: '',
+      propertyTaxAnnual: '',
+      homeInsuranceMonthly: '',
+      hoaMonthly: '',
+      originalAmount: '',
+      startDate: new Date().toISOString().split('T')[0],
+      termMonths: '300',
+      loanType: 'fixed',
+      renewalDate: new Date(Date.now() + 365 * 5 * 86400000).toISOString().split('T')[0],
+      paymentFrequency: 'monthly',
+      balanceAsOfDate: '',
     });
     setShowAddProperty(true);
   };
@@ -274,26 +309,44 @@ const MortgageAnalyzer: React.FC = () => {
     setShowAddProperty(true);
   };
 
-  const handleAddProperty = async () => {
-    if (!newProperty.name || !newProperty.currentBalance) return;
+  const handleAutoCalculatePayment = () => {
+    const principal = parseFloat(newProperty.originalAmount || newProperty.currentBalance || '0') || 0;
+    const rate = parseFloat(newProperty.interestRate || '0') || 0;
+    const months = parseInt(newProperty.termMonths || '300', 10) || 300;
+    const pmt = calculateMortgagePayment(principal, rate, months, newProperty.loanType || 'fixed');
+    if (pmt > 0) {
+      setNewProperty((prev) => ({ ...prev, monthlyPayment: pmt.toFixed(2) }));
+    }
+  };
+
+  const handleSaveProperty = async () => {
+    if (!newProperty.name || !(newProperty.currentBalance || newProperty.originalAmount)) return;
     const today = new Date().toISOString().split('T')[0];
     const defaultRenewal = new Date(Date.now() + 365 * 5 * 86400000).toISOString().split('T')[0];
+    const orig = newProperty.originalAmount || newProperty.currentBalance || '0';
+    const curr = newProperty.currentBalance || orig;
+    const rate = newProperty.interestRate || '5.0';
+    const term = newProperty.termMonths || '300';
+    const loanType = newProperty.loanType || 'fixed';
+    const computedPmt = calculateMortgagePayment(parseFloat(orig) || 0, parseFloat(rate) || 0, parseInt(term, 10) || 300, loanType);
+
     const payload: Omit<Property, 'id'> = {
       name: newProperty.name,
       address: newProperty.address || 'Address not specified',
-      propertyValue: newProperty.propertyValue || newProperty.currentBalance,
-      currentBalance: newProperty.currentBalance,
-      interestRate: newProperty.interestRate || '5.0',
-      monthlyPayment: newProperty.monthlyPayment || '2500',
+      propertyValue: newProperty.propertyValue || orig,
+      currentBalance: curr,
+      interestRate: rate,
+      monthlyPayment: newProperty.monthlyPayment || (computedPmt > 0 ? computedPmt.toFixed(2) : '2500'),
       propertyTaxAnnual: newProperty.propertyTaxAnnual || '0',
       homeInsuranceMonthly: newProperty.homeInsuranceMonthly || '0',
       hoaMonthly: newProperty.hoaMonthly || '0',
-      originalAmount: newProperty.originalAmount || newProperty.currentBalance,
+      originalAmount: orig,
       startDate: newProperty.startDate || today,
-      termMonths: newProperty.termMonths || '300',
-      loanType: newProperty.loanType || 'fixed',
+      termMonths: term,
+      loanType,
       renewalDate: newProperty.renewalDate || defaultRenewal,
       paymentFrequency: newProperty.paymentFrequency || 'monthly',
+      balanceAsOfDate: newProperty.balanceAsOfDate || '',
     };
 
     try {
@@ -308,15 +361,9 @@ const MortgageAnalyzer: React.FC = () => {
       }
       setEditingPropertyId(null);
       setShowAddProperty(false);
-      setNewProperty({
-        name: '', address: '', propertyValue: '', currentBalance: '',
-        interestRate: '', monthlyPayment: '', propertyTaxAnnual: '', homeInsuranceMonthly: '', hoaMonthly: '', originalAmount: '',
-        startDate: '', termMonths: '300', loanType: 'fixed',
-        renewalDate: '', paymentFrequency: 'monthly'
-      });
     } catch (error) {
-      console.error("Error saving property: ", error);
-      alert("Failed to save property.");
+      console.error('Error saving property:', error);
+      alert('Failed to save property.');
     }
   };
 
@@ -326,24 +373,66 @@ const MortgageAnalyzer: React.FC = () => {
     try {
       await removeMortgage(id);
     } catch (error) {
-      console.error("Error removing property: ", error);
+      console.error('Error removing property:', error);
     }
   };
 
   const totalPortfolioValue = properties.reduce((sum, p) => sum + (parseFloat(p.propertyValue) || 0), 0);
-  const totalMortgageBalance = properties.reduce((sum, p) => sum + (parseFloat(p.currentBalance) || 0), 0);
-  const totalEquity = totalPortfolioValue - totalMortgageBalance;
-  const weightedAvgRate = totalMortgageBalance > 0
-    ? properties.reduce((sum, p) => sum + (parseFloat(p.interestRate) || 0) * (parseFloat(p.currentBalance) || 0), 0) / totalMortgageBalance
-    : 0;
+  const totalLiveMortgageBalance = properties.reduce(
+    (sum, p) => sum + (snapshotsById[p.id]?.liveBalance ?? (parseFloat(p.currentBalance) || 0)),
+    0
+  );
+  const totalEquity = totalPortfolioValue - totalLiveMortgageBalance;
+  const weightedAvgRate =
+    totalLiveMortgageBalance > 0
+      ? properties.reduce((sum, p) => {
+          const bal = snapshotsById[p.id]?.liveBalance ?? (parseFloat(p.currentBalance) || 0);
+          return sum + (parseFloat(p.interestRate) || 0) * bal;
+        }, 0) / totalLiveMortgageBalance
+      : 0;
 
-  const emiBreakdown = selectedProperty ? getEMIBreakdown(selectedProperty) : null;
+  const exportScheduleCsv = () => {
+    if (!selectedProperty || !selectedSnapshot) return;
+    const rows = [
+      ['Month #', 'Month', 'Opening Balance', 'Payment', 'Principal', 'Interest', 'Ending Balance', 'Equity', 'LTV %'],
+      ...selectedSnapshot.schedule.map((r) => [
+        r.monthIndex,
+        r.label,
+        r.openingBalance.toFixed(2),
+        r.payment.toFixed(2),
+        r.principalPaid.toFixed(2),
+        r.interestPaid.toFixed(2),
+        r.closingBalance.toFixed(2),
+        r.equity.toFixed(2),
+        r.ltv.toFixed(1),
+      ]),
+    ];
+    const csv = rows.map((r) => r.join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${selectedProperty.name.replace(/\s+/g, '_')}_schedule.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const availableScheduleYears = useMemo(() => {
+    if (!selectedSnapshot) return [];
+    return Array.from(new Set(selectedSnapshot.schedule.map((r) => String(r.year))));
+  }, [selectedSnapshot]);
+
+  const filteredSchedule = useMemo(() => {
+    if (!selectedSnapshot) return [];
+    if (scheduleYear === 'ALL') return selectedSnapshot.schedule;
+    return selectedSnapshot.schedule.filter((r) => String(r.year) === scheduleYear);
+  }, [selectedSnapshot, scheduleYear]);
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Mortgage Analyzer"
-        subtitle="Canadian Real Estate Portfolio & Refinance Intelligence"
+        subtitle="Live month-on-month balances, equity tracking & all-in home expenses"
         icon={Building2}
         accent="blue"
         actions={
@@ -357,27 +446,28 @@ const MortgageAnalyzer: React.FC = () => {
         }
       />
 
-      {/* Portfolio Summary */}
+      {/* Portfolio Summary (Live Amortized Values) */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
         {[
-          { label: 'Portfolio Value', value: `$${totalPortfolioValue.toLocaleString()}`, color: 'text-slate-900 dark:text-white' },
-          { label: 'Total Mortgage', value: `$${totalMortgageBalance.toLocaleString()}`, color: 'text-red-600 dark:text-red-400' },
-          { label: 'Total Equity', value: `$${totalEquity.toLocaleString()}`, color: 'text-emerald-600 dark:text-emerald-400' },
-          { label: 'Avg. Rate', value: `${weightedAvgRate.toFixed(2)}%`, color: 'text-blue-600 dark:text-blue-400' },
+          { label: 'Portfolio Value', value: formatMoney(totalPortfolioValue, currency), color: 'text-slate-900 dark:text-white' },
+          { label: 'Live Balance Today', value: formatMoney(totalLiveMortgageBalance, currency), color: 'text-red-600 dark:text-red-400' },
+          { label: 'Live Home Equity', value: formatMoney(totalEquity, currency), color: 'text-emerald-600 dark:text-emerald-400' },
+          { label: 'Avg. Interest Rate', value: `${weightedAvgRate.toFixed(2)}%`, color: 'text-blue-600 dark:text-blue-400' },
           { label: 'Properties', value: `${properties.length}`, color: 'text-slate-900 dark:text-white' },
         ].map((stat) => (
           <Card key={stat.label}>
             <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">{stat.label}</p>
-            <p className={`text-lg sm:text-xl font-heading font-bold mt-1 ${stat.color}`}>{stat.value}</p>
+            <p className={`text-lg sm:text-xl font-heading font-bold tabular-nums mt-1 ${stat.color}`}>{stat.value}</p>
           </Card>
         ))}
       </div>
 
-      {/* Property Tabs */}
+      {/* Tabs */}
       <SegmentedTabs
         tabs={[
           { id: 'overview', label: 'Overview' },
-          { id: 'analysis', label: 'EMI & Prepayment' },
+          { id: 'analysis', label: 'Balance & Prepayment' },
+          { id: 'schedule', label: 'Monthly Schedule' },
           { id: 'forecast', label: 'Market Forecast' },
         ]}
         activeTab={activeTab}
@@ -387,70 +477,215 @@ const MortgageAnalyzer: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Properties List */}
         <div className="space-y-4">
-          <Card title="Your Properties">
+          <Card title="Your Properties" subtitle="Balances auto-deducted monthly">
             <div className="space-y-3">
-              {properties.map((property) => (
-                <div
-                  key={property.id}
-                  onClick={() => setSelectedProperty(property)}
-                  className={`relative group p-4 rounded-lg border cursor-pointer transition-all ${
-                    selectedProperty?.id === property.id
-                      ? 'border-blue-500 bg-blue-50'
-                      : 'border-gray-200 hover:border-gray-300'
-                  }`}
-                >
-                  <div className="absolute top-2.5 right-2.5 flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
-                    <button
-                      onClick={(e) => openEditProperty(property, e)}
-                      className="p-1 text-slate-400 hover:text-blue-600 rounded-lg"
-                      title="Edit property"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                    <button 
-                      onClick={(e) => removeProperty(property.id, e)}
-                      className="p-1 text-slate-400 hover:text-red-600 rounded-lg"
-                      title="Delete property"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                  <div className="flex items-start justify-between">
-                    <div>
-                      <h4 className="font-semibold text-gray-900">{property.name}</h4>
-                      <p className="text-xs text-gray-500 mt-1">{property.address}</p>
+              {properties.map((property) => {
+                const snap = snapshotsById[property.id];
+                const liveBal = snap ? snap.liveBalance : parseFloat(property.currentBalance) || 0;
+                const equity = snap ? snap.equityToday : (parseFloat(property.propertyValue) || 0) - liveBal;
+                const paidPct = snap && snap.originalBalance > 0 ? Math.min(100, (snap.principalPaidToDate / snap.originalBalance) * 100) : 0;
+
+                return (
+                  <div
+                    key={property.id}
+                    onClick={() => {
+                      setSelectedProperty(property);
+                      setInspectMonthIndex(null);
+                      setScheduleYear('ALL');
+                    }}
+                    className={`relative group p-4 rounded-xl border cursor-pointer transition-all ${
+                      selectedProperty?.id === property.id
+                        ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/30 dark:border-blue-600'
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/40 hover:border-slate-300 dark:hover:border-slate-600'
+                    }`}
+                  >
+                    <div className="absolute top-2.5 right-2.5 flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                      <button
+                        onClick={(e) => openEditProperty(property, e)}
+                        className="p-1 text-slate-400 hover:text-blue-600 rounded-lg"
+                        title="Edit property"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={(e) => removeProperty(property.id, e)}
+                        className="p-1 text-slate-400 hover:text-red-600 rounded-lg"
+                        title="Delete property"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
                     </div>
-                    <span className={`px-2 py-1 rounded text-xs font-medium ${
-                      property.loanType === 'fixed' ? 'bg-blue-100 text-blue-700' :
-                      property.loanType === 'variable' ? 'bg-green-100 text-green-700' :
-                      'bg-purple-100 text-purple-700'
-                    }`}>
-                      {property.loanType.toUpperCase()}
-                    </span>
-                  </div>
-                  <div className="mt-3 grid grid-cols-2 gap-2 text-sm">
-                    <div>
-                      <span className="text-gray-500">Balance:</span>
-                      <span className="ml-1 font-medium">${parseFloat(property.currentBalance).toLocaleString()}</span>
+                    <div className="flex items-start justify-between pr-12">
+                      <div>
+                        <h4 className="font-semibold text-slate-900 dark:text-white">{property.name}</h4>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{property.address}</p>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          property.loanType === 'fixed'
+                            ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+                            : property.loanType === 'variable'
+                            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                            : 'bg-purple-100 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300'
+                        }`}
+                      >
+                        {property.loanType}
+                      </span>
                     </div>
-                    <div>
-                      <span className="text-gray-500">Rate:</span>
-                      <span className="ml-1 font-medium">{property.interestRate}%</span>
+                    <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                      <div>
+                        <span className="text-slate-500 dark:text-slate-400 block">Live Balance</span>
+                        <span className="font-bold tabular-nums text-slate-900 dark:text-white">{formatMoney(liveBal, currency)}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 dark:text-slate-400 block">Equity / Rate</span>
+                        <span className="font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">{formatMoney(equity, currency)}</span>
+                        <span className="text-slate-400"> · {property.interestRate}%</span>
+                      </div>
+                    </div>
+                    <div className="mt-2.5">
+                      <div className="w-full h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+                        <div className="h-1.5 bg-blue-600 rounded-full" style={{ width: `${paidPct}%` }} />
+                      </div>
+                      <div className="mt-1 flex justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                        <span>{paidPct.toFixed(1)}% paid off</span>
+                        <span>Renewal: {formatDateSafe(property.renewalDate, 'en-CA', { year: 'numeric', month: 'short' })}</span>
+                      </div>
                     </div>
                   </div>
-                  <div className="mt-2 text-xs text-gray-500">
-                    Renewal: {new Date(property.renewalDate).toLocaleDateString('en-CA', { year: 'numeric', month: 'short' })}
-                  </div>
-                </div>
-              ))}
+                );
+              })}
+              {properties.length === 0 && (
+                <p className="text-sm text-slate-400 text-center py-6">No properties added yet. Click "Add Property" to begin.</p>
+              )}
             </div>
           </Card>
         </div>
 
         {/* Main Content */}
         <div className="lg:col-span-2 space-y-4">
-          {activeTab === 'overview' && selectedProperty && (
+          {activeTab === 'overview' && selectedProperty && selectedSnapshot && (
             <>
+              {/* Live Month-on-Month Mortgage Status & Point-in-Time Scrubber */}
+              <Card
+                title="Live Mortgage Status (Month-on-Month)"
+                subtitle={
+                  isInspectingToday
+                    ? `Current balance as of ${selectedSnapshot.asOfLabel} — ${selectedSnapshot.monthsElapsed} payment${selectedSnapshot.monthsElapsed === 1 ? '' : 's'} deducted`
+                    : `Inspecting point in time: ${inspectedRow?.label || selectedSnapshot.asOfLabel} (Month #${activeInspectMonth})`
+                }
+                headerAction={
+                  !isInspectingToday ? (
+                    <button
+                      onClick={() => setInspectMonthIndex(null)}
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 hover:bg-blue-100 transition-colors"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" /> Reset to Today
+                    </button>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">
+                      <Calendar className="w-3.5 h-3.5" /> Live Today
+                    </span>
+                  )
+                }
+              >
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
+                  <div className="p-3.5 rounded-xl bg-slate-900 dark:bg-slate-800 text-white">
+                    <p className="text-[11px] text-slate-300 uppercase tracking-wider">Remaining Balance</p>
+                    <p className="text-xl font-heading font-bold tabular-nums mt-1">
+                      {formatMoney(inspectedRow ? inspectedRow.closingBalance : selectedSnapshot.liveBalance, currency)}
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-100 dark:border-emerald-900/50">
+                    <p className="text-[11px] text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">Principal Paid</p>
+                    <p className="text-xl font-heading font-bold tabular-nums text-emerald-900 dark:text-emerald-200 mt-1">
+                      {formatMoney(inspectedRow ? inspectedRow.cumulativePrincipal : selectedSnapshot.principalPaidToDate, currency)}
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-100 dark:border-red-900/50">
+                    <p className="text-[11px] text-red-700 dark:text-red-400 uppercase tracking-wider">Interest Paid</p>
+                    <p className="text-xl font-heading font-bold tabular-nums text-red-900 dark:text-red-200 mt-1">
+                      {formatMoney(inspectedRow ? inspectedRow.cumulativeInterest : selectedSnapshot.interestPaidToDate, currency)}
+                    </p>
+                  </div>
+                  <div className="p-3.5 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-100 dark:border-blue-900/50">
+                    <p className="text-[11px] text-blue-700 dark:text-blue-400 uppercase tracking-wider">Home Equity</p>
+                    <p className="text-xl font-heading font-bold tabular-nums text-blue-900 dark:text-blue-200 mt-1">
+                      {formatMoney(inspectedRow ? inspectedRow.equity : selectedSnapshot.equityToday, currency)}
+                    </p>
+                  </div>
+                </div>
+
+                {/* Point-in-Time Slider */}
+                {selectedSnapshot.schedule.length > 0 && (
+                  <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/80 mb-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs mb-2">
+                      <span className="font-semibold text-slate-700 dark:text-slate-200">
+                        Check Balance at Any Month
+                      </span>
+                      <span className="font-bold text-blue-600 dark:text-blue-400 tabular-nums">
+                        {inspectedRow?.label || selectedSnapshot.asOfLabel} · Payoff: {selectedSnapshot.payoffDateLabel}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={1}
+                      max={selectedSnapshot.schedule.length}
+                      value={Math.max(1, Math.min(activeInspectMonth || 1, selectedSnapshot.schedule.length))}
+                      onChange={(e) => setInspectMonthIndex(Number(e.target.value))}
+                      className="w-full accent-blue-600"
+                    />
+                    <div className="flex justify-between text-[11px] text-slate-400 mt-1 tabular-nums">
+                      <span>{selectedSnapshot.schedule[0].label}</span>
+                      <span>
+                        Original: {formatMoney(selectedSnapshot.originalBalance, currency)} · Loan-to-Value (LTV):{' '}
+                        {(inspectedRow ? inspectedRow.ltv : selectedSnapshot.ltvToday).toFixed(1)}%
+                      </span>
+                      <span>{selectedSnapshot.payoffDateLabel}</span>
+                    </div>
+                  </div>
+                )}
+
+                {/* That Month's Payment Split */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
+                  <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                    <span className="text-xs text-slate-500 dark:text-slate-400">Payment ({inspectedRow?.label})</span>
+                    <span className="text-sm font-bold tabular-nums text-slate-900 dark:text-white">
+                      {formatMoney(inspectedRow?.payment || 0, currency, 2)}
+                    </span>
+                  </div>
+                  <div className="p-3 bg-emerald-50/70 dark:bg-emerald-950/30 rounded-xl border border-emerald-100 dark:border-emerald-900/40 flex items-center justify-between">
+                    <span className="text-xs text-emerald-700 dark:text-emerald-300">Principal Portion</span>
+                    <span className="text-sm font-bold tabular-nums text-emerald-800 dark:text-emerald-200">
+                      {formatMoney(inspectedRow?.principalPaid || 0, currency, 2)}
+                    </span>
+                  </div>
+                  <div className="p-3 bg-red-50/70 dark:bg-red-950/30 rounded-xl border border-red-100 dark:border-red-900/40 flex items-center justify-between">
+                    <span className="text-xs text-red-700 dark:text-red-300">Interest Portion</span>
+                    <span className="text-sm font-bold tabular-nums text-red-800 dark:text-red-200">
+                      {formatMoney(inspectedRow?.interestPaid || 0, currency, 2)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="h-44">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      data={[
+                        { name: 'Principal Paid', value: Number((inspectedRow?.principalPaid || 0).toFixed(2)), fill: '#10B981' },
+                        { name: 'Interest Paid', value: Number((inspectedRow?.interestPaid || 0).toFixed(2)), fill: '#EF4444' },
+                      ]}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" stroke="#94A3B822" />
+                      <XAxis dataKey="name" fontSize={12} stroke="#64748B" />
+                      <YAxis fontSize={12} stroke="#64748B" tickFormatter={(v) => `$${v}`} />
+                      <Tooltip content={<ChartTooltip formatter={(v) => formatMoney(v, currency, 2)} />} />
+                      <Bar dataKey="value" radius={[6, 6, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </Card>
+
               {/* Total Home Expenses (Mortgage + Property Tax + Insurance + HOA) */}
               {(() => {
                 const exp = getPropertyMonthlyExpenses(selectedProperty);
@@ -469,7 +704,7 @@ const MortgageAnalyzer: React.FC = () => {
                     headerAction={
                       properties.length > 1 ? (
                         <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 tabular-nums">
-                          All Properties: ${Math.round(portfolioTotalMonthly).toLocaleString()}/mo
+                          All Properties: {formatMoney(portfolioTotalMonthly, currency)}/mo
                         </span>
                       ) : undefined
                     }
@@ -478,18 +713,17 @@ const MortgageAnalyzer: React.FC = () => {
                       <div className="p-4 rounded-xl bg-slate-900 dark:bg-slate-800 text-white">
                         <p className="text-xs text-slate-300 font-medium uppercase tracking-wider">Total Monthly Cost</p>
                         <p className="text-2xl sm:text-3xl font-heading font-bold tabular-nums mt-1">
-                          ${exp.totalMonthly.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          {formatMoney(exp.totalMonthly, currency, 2)}
                         </p>
                       </div>
                       <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
                         <p className="text-xs text-slate-500 dark:text-slate-400 font-medium uppercase tracking-wider">Total Annual Cost</p>
                         <p className="text-2xl sm:text-3xl font-heading font-bold tabular-nums text-slate-900 dark:text-white mt-1">
-                          ${Math.round(exp.totalAnnual).toLocaleString()}
+                          {formatMoney(exp.totalAnnual, currency)}
                         </p>
                       </div>
                     </div>
 
-                    {/* Stacked Proportion Bar */}
                     {exp.totalMonthly > 0 && (
                       <div className="w-full h-2.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden flex mb-5">
                         {items.map((item) => (
@@ -497,13 +731,12 @@ const MortgageAnalyzer: React.FC = () => {
                             key={item.label}
                             className={`${item.color} h-full`}
                             style={{ width: `${(item.monthly / exp.totalMonthly) * 100}%` }}
-                            title={`${item.label}: $${item.monthly.toFixed(0)}/mo`}
+                            title={`${item.label}: ${formatMoney(item.monthly, currency)}/mo`}
                           />
                         ))}
                       </div>
                     )}
 
-                    {/* Itemized Breakdown */}
                     <div className="divide-y divide-slate-100 dark:divide-slate-800">
                       {items.map((item) => {
                         const pct = exp.totalMonthly > 0 ? (item.monthly / exp.totalMonthly) * 100 : 0;
@@ -516,10 +749,10 @@ const MortgageAnalyzer: React.FC = () => {
                             </div>
                             <div className="text-right tabular-nums">
                               <span className="font-semibold text-slate-900 dark:text-white">
-                                ${item.monthly.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/mo
+                                {formatMoney(item.monthly, currency, 2)}/mo
                               </span>
                               <span className="text-xs text-slate-400 ml-2">
-                                (${Math.round(item.monthly * 12).toLocaleString()}/yr)
+                                ({formatMoney(item.monthly * 12, currency)}/yr)
                               </span>
                             </div>
                           </div>
@@ -530,90 +763,66 @@ const MortgageAnalyzer: React.FC = () => {
                 );
               })()}
 
-              {/* EMI Breakdown */}
-              <Card title="Monthly EMI Breakdown" subtitle={selectedProperty.name}>
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-                  <div className="text-center p-4 bg-blue-50 rounded-lg">
-                    <p className="text-sm text-blue-600 font-medium">Monthly EMI</p>
-                    <p className="text-2xl font-bold text-blue-900">${emiBreakdown?.emi}</p>
-                  </div>
-                  <div className="text-center p-4 bg-green-50 rounded-lg">
-                    <p className="text-sm text-green-600 font-medium">Principal</p>
-                    <p className="text-2xl font-bold text-green-900">${emiBreakdown?.principal}</p>
-                  </div>
-                  <div className="text-center p-4 bg-red-50 rounded-lg">
-                    <p className="text-sm text-red-600 font-medium">Interest</p>
-                    <p className="text-2xl font-bold text-red-900">${emiBreakdown?.interest}</p>
-                  </div>
-                  <div className="text-center p-4 bg-purple-50 rounded-lg">
-                    <p className="text-sm text-purple-600 font-medium">Total Interest</p>
-                    <p className="text-2xl font-bold text-purple-900">${parseInt(emiBreakdown?.totalInterest || '0').toLocaleString()}</p>
-                  </div>
-                </div>
-                
-                <div className="h-48">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={[
-                      { name: 'Principal', value: parseFloat(emiBreakdown?.principal || '0'), fill: '#10B981' },
-                      { name: 'Interest', value: parseFloat(emiBreakdown?.interest || '0'), fill: '#EF4444' }
-                    ]}>
-                      <CartesianGrid strokeDasharray="3 3" />
-                      <XAxis dataKey="name" />
-                      <YAxis tickFormatter={(v) => `$${v}`} />
-                      <Tooltip content={<ChartTooltip />} />
-                      <Bar dataKey="value" radius={[4, 4, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </Card>
-
               {/* Refinance Recommendations */}
               <Card title="Recommendations">
                 <div className="space-y-4">
                   {getRefinanceRecommendations(selectedProperty).map((rec, idx) => (
-                    <div key={idx} className={`rounded-xl border-l-4 overflow-hidden shadow-sm ${
-                      rec.type === 'high_rate' ? 'border-l-red-500 bg-red-50/30' :
-                      rec.type === 'variable_benefit' ? 'border-l-green-500 bg-green-50/30' :
-                      rec.type === 'equity_access' ? 'border-l-blue-500 bg-blue-50/30' :
-                      'border-l-emerald-500 bg-emerald-50/30'
-                    }`}>
+                    <div
+                      key={idx}
+                      className={`rounded-xl border-l-4 overflow-hidden border border-slate-200/60 dark:border-slate-800 ${
+                        rec.type === 'high_rate'
+                          ? 'border-l-red-500 bg-red-50/40 dark:bg-red-950/20'
+                          : rec.type === 'equity_access'
+                          ? 'border-l-blue-500 bg-blue-50/40 dark:bg-blue-950/20'
+                          : 'border-l-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/20'
+                      }`}
+                    >
                       <div className="p-4">
-                        <div className="flex items-start justify-between mb-3">
+                        <div className="flex items-start justify-between gap-3 mb-3">
                           <div className="flex-1">
-                            <h4 className="font-bold text-gray-900 flex items-center gap-2">
-                              {rec.type === 'high_rate' ? <TrendingDown className="w-4 h-4 text-red-500" /> : 
-                               rec.type === 'equity_access' ? <Building2 className="w-4 h-4 text-blue-500" /> :
-                               <DollarSign className="w-4 h-4 text-emerald-500" />}
+                            <h4 className="font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                              {rec.type === 'high_rate' ? (
+                                <TrendingDown className="w-4 h-4 text-red-500" />
+                              ) : rec.type === 'equity_access' ? (
+                                <Building2 className="w-4 h-4 text-blue-500" />
+                              ) : (
+                                <DollarSign className="w-4 h-4 text-emerald-500" />
+                              )}
                               {rec.title}
                             </h4>
-                            <p className="text-xs text-gray-600 mt-1 leading-relaxed">{rec.description}</p>
+                            <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">{rec.description}</p>
                           </div>
-                          {rec.potential !== '0' && (
-                            <div className="text-right">
-                              <span className="text-lg font-black text-gray-900">${parseInt(rec.potential).toLocaleString()}</span>
-                              <p className="text-[10px] text-gray-500 font-bold uppercase tracking-tighter leading-none">{rec.impactLabel}</p>
+                          {rec.potential > 0 && (
+                            <div className="text-right shrink-0">
+                              <span className="text-lg font-black tabular-nums text-slate-900 dark:text-white">
+                                {formatMoney(rec.potential, currency)}
+                              </span>
+                              <p className="text-[10px] text-slate-500 dark:text-slate-400 font-bold uppercase tracking-tighter leading-none">
+                                {rec.impactLabel}
+                              </p>
                             </div>
                           )}
                         </div>
 
-                        {/* Financial Breakdown */}
-                        <div className="grid grid-cols-2 gap-2 mb-4">
+                        <div className="grid grid-cols-2 gap-2 mb-3">
                           {rec.breakdown.map((item: any, i: number) => (
-                            <div key={i} className="bg-white/50 px-3 py-1.5 rounded-lg border border-white/50 flex justify-between items-center">
-                              <span className="text-[10px] text-gray-500 font-medium">{item.label}</span>
-                              <span className="text-xs font-bold text-gray-800">{item.value}</span>
+                            <div
+                              key={i}
+                              className="bg-white/80 dark:bg-slate-900/60 px-3 py-1.5 rounded-lg border border-slate-100 dark:border-slate-800 flex justify-between items-center text-xs"
+                            >
+                              <span className="text-slate-500 dark:text-slate-400">{item.label}</span>
+                              <span className="font-bold tabular-nums text-slate-800 dark:text-slate-100">{item.value}</span>
                             </div>
                           ))}
                         </div>
 
-                        {/* Action Plan */}
-                        <div className="bg-white/60 rounded-lg p-3">
-                          <p className="text-[10px] font-bold text-gray-400 uppercase tracking-widest mb-2">Step-by-Step Action Plan</p>
-                          <ul className="space-y-2">
+                        <div className="bg-white/70 dark:bg-slate-900/50 rounded-lg p-3">
+                          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-2">Action Plan</p>
+                          <ul className="space-y-1.5">
                             {rec.steps.map((step: string, i: number) => (
-                              <li key={i} className="flex items-start gap-2">
-                                <span className="mt-1 w-1.5 h-1.5 rounded-full bg-gray-300 shrink-0" />
-                                <span className="text-xs text-gray-700 leading-tight">{step}</span>
+                              <li key={i} className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-300">
+                                <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-slate-400 shrink-0" />
+                                <span>{step}</span>
                               </li>
                             ))}
                           </ul>
@@ -621,69 +830,57 @@ const MortgageAnalyzer: React.FC = () => {
                       </div>
                     </div>
                   ))}
+                  {getRefinanceRecommendations(selectedProperty).length === 0 && (
+                    <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-4">
+                      Your mortgage looks well-optimized today. Keep monitoring renewal dates.
+                    </p>
+                  )}
                 </div>
               </Card>
             </>
           )}
 
-          {activeTab === 'analysis' && selectedProperty && (
+          {activeTab === 'analysis' && selectedProperty && selectedSnapshot && (
             <>
-              {/* Amortization Chart */}
-              <Card title="Mortgage Progression" subtitle="Principal vs Interest over time">
-                <div className="h-64">
+              {/* Corrected Balance vs Equity Progression Chart */}
+              <Card title="Balance vs. Home Equity Over Time" subtitle="Accurate full-term month-on-month amortization curve">
+                <div className="h-72">
                   <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={getAmortizationData(selectedProperty)}>
-                      <CartesianGrid strokeDasharray="3 3" />
-                      <XAxis dataKey="month" fontSize={10} />
-                      <YAxis fontSize={10} tickFormatter={(v) => `$${v/1000}k`} />
-                      <Tooltip content={<ChartTooltip />} />
+                    <AreaChart data={getProgressionChartData(selectedProperty)}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#94A3B822" />
+                      <XAxis dataKey="label" fontSize={10} stroke="#64748B" />
+                      <YAxis fontSize={10} stroke="#64748B" tickFormatter={(v) => `$${Math.round(v / 1000)}k`} />
+                      <Tooltip content={<ChartTooltip formatter={(v) => formatMoney(v, currency)} />} />
                       <Legend />
-                      <Area type="monotone" dataKey="principal" stackId="1" stroke="#10B981" fill="#D1FAE5" name="Principal Paid" />
-                      <Area type="monotone" dataKey="interest" stackId="1" stroke="#EF4444" fill="#FEE2E2" name="Interest Paid" />
+                      <Area type="monotone" dataKey="balance" stroke="#EF4444" fill="#EF444425" strokeWidth={2} name="Remaining Mortgage" />
+                      <Area type="monotone" dataKey="equity" stroke="#10B981" fill="#10B98130" strokeWidth={2} name="Home Equity" />
                     </AreaChart>
                   </ResponsiveContainer>
                 </div>
               </Card>
 
-              {/* Property Details */}
-              <Card title="Property Details">
+              {/* Loan Details */}
+              <Card title="Property & Loan Details">
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                  <div>
-                    <p className="text-sm text-gray-500">Property Value</p>
-                    <p className="text-lg font-semibold">${parseFloat(selectedProperty.propertyValue).toLocaleString()}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-gray-500">Original Amount</p>
-                    <p className="text-lg font-semibold">${parseFloat(selectedProperty.originalAmount).toLocaleString()}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-gray-500">Start Date</p>
-                    <p className="text-lg font-semibold">{new Date(selectedProperty.startDate).toLocaleDateString('en-CA')}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-gray-500">Renewal Date</p>
-                    <p className="text-lg font-semibold text-orange-600">{new Date(selectedProperty.renewalDate).toLocaleDateString('en-CA')}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-gray-500">LTV</p>
-                    <p className="text-lg font-semibold">{((parseFloat(selectedProperty.currentBalance) / parseFloat(selectedProperty.propertyValue)) * 100).toFixed(1)}%</p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-gray-500">Equity</p>
-                    <p className="text-lg font-semibold text-green-600">${(parseFloat(selectedProperty.propertyValue) - parseFloat(selectedProperty.currentBalance)).toLocaleString()}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-gray-500">Payment</p>
-                    <p className="text-lg font-semibold">${parseFloat(selectedProperty.monthlyPayment).toLocaleString()}/{selectedProperty.paymentFrequency}</p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-gray-500">Remaining Term</p>
-                    <p className="text-lg font-semibold">{selectedProperty.termMonths} months</p>
-                  </div>
+                  {[
+                    { label: 'Property Value', value: formatMoney(selectedSnapshot.propertyValue, currency) },
+                    { label: 'Original / Checkpoint', value: formatMoney(selectedSnapshot.originalBalance, currency) },
+                    { label: 'Live Balance Today', value: formatMoney(selectedSnapshot.liveBalance, currency), cls: 'text-red-600 dark:text-red-400' },
+                    { label: 'Balance at Renewal', value: formatMoney(selectedSnapshot.balanceAtRenewal, currency), cls: 'text-amber-600 dark:text-amber-400' },
+                    { label: 'Start Date', value: formatDateSafe(selectedProperty.startDate) },
+                    { label: 'Renewal Date', value: formatDateSafe(selectedProperty.renewalDate) },
+                    { label: 'Remaining Term', value: `${selectedSnapshot.remainingMonths} mo (${(selectedSnapshot.remainingMonths / 12).toFixed(1)} yrs)` },
+                    { label: 'Payment Frequency', value: selectedProperty.paymentFrequency },
+                  ].map((d) => (
+                    <div key={d.label} className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800">
+                      <p className="text-xs text-slate-500 dark:text-slate-400">{d.label}</p>
+                      <p className={`text-sm font-bold tabular-nums mt-0.5 capitalize ${d.cls || 'text-slate-900 dark:text-white'}`}>{d.value}</p>
+                    </div>
+                  ))}
                 </div>
               </Card>
 
-              {/* Prepayment & Extra Payment Simulator */}
+              {/* Prepayment Simulator */}
               {(() => {
                 const sim = simulatePrepayment(selectedProperty, extraMonthly, annualLumpSum);
                 return (
@@ -691,8 +888,8 @@ const MortgageAnalyzer: React.FC = () => {
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-5">
                       <div>
                         <div className="flex justify-between text-sm mb-1">
-                          <span className="font-medium text-gray-700">Extra Monthly Payment</span>
-                          <span className="font-bold text-blue-600">${extraMonthly}/mo</span>
+                          <span className="font-medium text-slate-700 dark:text-slate-200">Extra Monthly Payment</span>
+                          <span className="font-bold tabular-nums text-blue-600 dark:text-blue-400">{formatMoney(extraMonthly, currency)}/mo</span>
                         </div>
                         <input
                           type="range"
@@ -706,8 +903,8 @@ const MortgageAnalyzer: React.FC = () => {
                       </div>
                       <div>
                         <div className="flex justify-between text-sm mb-1">
-                          <span className="font-medium text-gray-700">Annual Lump-Sum</span>
-                          <span className="font-bold text-emerald-600">${annualLumpSum.toLocaleString()}/yr</span>
+                          <span className="font-medium text-slate-700 dark:text-slate-200">Annual Lump-Sum</span>
+                          <span className="font-bold tabular-nums text-emerald-600 dark:text-emerald-400">{formatMoney(annualLumpSum, currency)}/yr</span>
                         </div>
                         <input
                           type="range"
@@ -721,21 +918,21 @@ const MortgageAnalyzer: React.FC = () => {
                       </div>
                     </div>
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                      <div className="p-3 bg-gray-50 rounded-lg text-center">
-                        <p className="text-xs text-gray-500">Current Payoff</p>
-                        <p className="text-lg font-bold text-gray-900">{(sim.baselineMonths / 12).toFixed(1)} yrs</p>
+                      <div className="p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl text-center">
+                        <p className="text-xs text-slate-500 dark:text-slate-400">Current Payoff</p>
+                        <p className="text-lg font-bold tabular-nums text-slate-900 dark:text-white">{(sim.baselineMonths / 12).toFixed(1)} yrs</p>
                       </div>
-                      <div className="p-3 bg-blue-50 rounded-lg text-center">
-                        <p className="text-xs text-blue-600">New Payoff</p>
-                        <p className="text-lg font-bold text-blue-900">{(sim.acceleratedMonths / 12).toFixed(1)} yrs</p>
+                      <div className="p-3 bg-blue-50 dark:bg-blue-950/40 rounded-xl text-center">
+                        <p className="text-xs text-blue-600 dark:text-blue-400">New Payoff</p>
+                        <p className="text-lg font-bold tabular-nums text-blue-900 dark:text-blue-200">{(sim.acceleratedMonths / 12).toFixed(1)} yrs</p>
                       </div>
-                      <div className="p-3 bg-emerald-50 rounded-lg text-center">
-                        <p className="text-xs text-emerald-600">Time Saved</p>
-                        <p className="text-lg font-bold text-emerald-900">{(sim.monthsSaved / 12).toFixed(1)} yrs</p>
+                      <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 rounded-xl text-center">
+                        <p className="text-xs text-emerald-600 dark:text-emerald-400">Time Saved</p>
+                        <p className="text-lg font-bold tabular-nums text-emerald-900 dark:text-emerald-200">{(sim.monthsSaved / 12).toFixed(1)} yrs</p>
                       </div>
-                      <div className="p-3 bg-purple-50 rounded-lg text-center">
-                        <p className="text-xs text-purple-600">Interest Saved</p>
-                        <p className="text-lg font-bold text-purple-900">${sim.interestSaved.toLocaleString()}</p>
+                      <div className="p-3 bg-purple-50 dark:bg-purple-950/40 rounded-xl text-center">
+                        <p className="text-xs text-purple-600 dark:text-purple-400">Interest Saved</p>
+                        <p className="text-lg font-bold tabular-nums text-purple-900 dark:text-purple-200">{formatMoney(sim.interestSaved, currency)}</p>
                       </div>
                     </div>
                   </Card>
@@ -744,61 +941,141 @@ const MortgageAnalyzer: React.FC = () => {
             </>
           )}
 
+          {activeTab === 'schedule' && selectedProperty && selectedSnapshot && (
+            <Card
+              title="Month-by-Month Amortization Schedule"
+              subtitle={`${selectedProperty.name} — ${selectedSnapshot.totalScheduledMonths} total monthly payments`}
+              headerAction={
+                <div className="flex items-center gap-2">
+                  <select
+                    value={scheduleYear}
+                    onChange={(e) => setScheduleYear(e.target.value)}
+                    className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100"
+                  >
+                    <option value="ALL">All Years</option>
+                    {availableScheduleYears.map((yr) => (
+                      <option key={yr} value={yr}>{yr}</option>
+                    ))}
+                  </select>
+                  <button
+                    onClick={exportScheduleCsv}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                  >
+                    <Download className="w-3.5 h-3.5" /> CSV
+                  </button>
+                </div>
+              }
+            >
+              <div className="overflow-x-auto max-h-[520px] overflow-y-auto">
+                <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                  <thead className="sticky top-0 bg-slate-50 dark:bg-slate-800 z-10">
+                    <tr className="border-b border-slate-200 dark:border-slate-700">
+                      <th className="py-2.5 px-3 font-semibold text-slate-600 dark:text-slate-300">Month</th>
+                      <th className="py-2.5 px-3 font-semibold text-slate-600 dark:text-slate-300 text-right">Opening</th>
+                      <th className="py-2.5 px-3 font-semibold text-slate-600 dark:text-slate-300 text-right">Payment</th>
+                      <th className="py-2.5 px-3 font-semibold text-emerald-600 dark:text-emerald-400 text-right">Principal</th>
+                      <th className="py-2.5 px-3 font-semibold text-red-600 dark:text-red-400 text-right">Interest</th>
+                      <th className="py-2.5 px-3 font-semibold text-slate-600 dark:text-slate-300 text-right">Ending Bal.</th>
+                      <th className="py-2.5 px-3 font-semibold text-blue-600 dark:text-blue-400 text-right">Equity</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800 tabular-nums">
+                    {filteredSchedule.map((row) => {
+                      const isCurrent = row.dateISO.slice(0, 7) === currentMonthKey;
+                      return (
+                        <tr
+                          key={row.monthIndex}
+                          className={
+                            isCurrent
+                              ? 'bg-blue-50 dark:bg-blue-950/50 font-semibold'
+                              : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                          }
+                        >
+                          <td className="py-2 px-3 whitespace-nowrap text-slate-800 dark:text-slate-200">
+                            {row.label}
+                            {isCurrent && (
+                              <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-blue-600 text-white uppercase font-bold">
+                                Today
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2 px-3 text-right text-slate-600 dark:text-slate-400">{formatMoney(row.openingBalance, currency)}</td>
+                          <td className="py-2 px-3 text-right text-slate-900 dark:text-white">{formatMoney(row.payment, currency, 2)}</td>
+                          <td className="py-2 px-3 text-right text-emerald-700 dark:text-emerald-400">{formatMoney(row.principalPaid, currency, 2)}</td>
+                          <td className="py-2 px-3 text-right text-red-600 dark:text-red-400">{formatMoney(row.interestPaid, currency, 2)}</td>
+                          <td className="py-2 px-3 text-right font-semibold text-slate-900 dark:text-white">{formatMoney(row.closingBalance, currency)}</td>
+                          <td className="py-2 px-3 text-right text-blue-700 dark:text-blue-400">{formatMoney(row.equity, currency)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          )}
+
           {activeTab === 'forecast' && (
             <>
-              {/* Market Forecast Chart */}
-              <Card title="Interest Rate Forecast" subtitle="Bank of Canada projections">
+              <Card title="Interest Rate Forecast" subtitle="Illustrative Bank of Canada projections">
                 <div className="h-64">
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart data={marketForecast}>
-                      <CartesianGrid strokeDasharray="3 3" />
-                      <XAxis dataKey="month" />
-                      <YAxis domain={[4, 6]} tickFormatter={(v) => `${v}%`} />
-                      <Tooltip formatter={(value) => `${Number(value).toFixed(2)}%`} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="#94A3B822" />
+                      <XAxis dataKey="month" stroke="#64748B" fontSize={12} />
+                      <YAxis domain={[3.5, 6]} stroke="#64748B" fontSize={12} tickFormatter={(v) => `${v}%`} />
+                      <Tooltip content={<ChartTooltip formatter={(v) => `${v.toFixed(2)}%`} />} />
                       <Legend />
-                      <Area type="monotone" dataKey="fixedRate" stroke="#3B82F6" fill="#DBEAFE" name="Fixed Rate" />
-                      <Area type="monotone" dataKey="variableRate" stroke="#10B981" fill="#D1FAE5" name="Variable Rate" />
+                      <Area type="monotone" dataKey="fixedRate" stroke="#3B82F6" fill="#3B82F625" name="Fixed Rate" />
+                      <Area type="monotone" dataKey="variableRate" stroke="#10B981" fill="#10B98125" name="Variable Rate" />
                     </AreaChart>
                   </ResponsiveContainer>
                 </div>
               </Card>
 
-              {/* Geopolitical Context */}
               <Card title="Market Intelligence" subtitle="Factors affecting Canadian mortgage rates">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {geopoliticalNotes.map((item, idx) => (
-                    <div key={idx} className="p-4 bg-gray-50 rounded-lg">
-                      <div className="flex items-center gap-2 mb-2">
-                        <Globe className="w-4 h-4 text-blue-600" />
-                        <h4 className="font-semibold text-gray-900">{item.topic}</h4>
-                        <span className={`px-2 py-0.5 rounded text-xs font-medium ${
-                          item.impact === 'Rate Cuts Expected' || item.impact === 'Downward Pressure' ? 'bg-green-100 text-green-700' :
-                          item.impact === 'Stable' ? 'bg-blue-100 text-blue-700' :
-                          'bg-yellow-100 text-yellow-700'
-                        }`}>
+                    <div key={idx} className="p-4 bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 rounded-xl">
+                      <div className="flex items-center flex-wrap gap-2 mb-2">
+                        <Globe className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                        <h4 className="font-semibold text-sm text-slate-900 dark:text-white">{item.topic}</h4>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-medium ${
+                            item.impact === 'Rate Cuts Expected' || item.impact === 'Downward Pressure'
+                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                              : item.impact === 'Stable'
+                              ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+                              : 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                          }`}
+                        >
                           {item.impact}
                         </span>
                       </div>
-                      <p className="text-sm text-gray-600">{item.note}</p>
+                      <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">{item.note}</p>
                     </div>
                   ))}
                 </div>
               </Card>
 
-              {/* Key Insights */}
-              <Card title="Key Insights for Your Portfolio" className="bg-gradient-to-br from-indigo-50 to-purple-50">
+              <Card title="Key Portfolio Takeaways">
                 <div className="space-y-3">
-                  <div className="flex items-start gap-3 p-3 bg-white rounded-lg">
-                    <Info className="w-5 h-5 text-indigo-600 mt-0.5" />
-                    <p className="text-sm text-gray-700">Variable rates are currently 0.7% lower than fixed rates. Consider variable if you have stable income and can handle rate fluctuations.</p>
+                  <div className="flex items-start gap-3 p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl">
+                    <Info className="w-5 h-5 text-indigo-600 dark:text-indigo-400 mt-0.5 shrink-0" />
+                    <p className="text-sm text-slate-700 dark:text-slate-300">
+                      Canadian fixed mortgages compound semi-annually by law, which slightly lowers the effective monthly rate compared to US monthly compounding.
+                    </p>
                   </div>
-                  <div className="flex items-start gap-3 p-3 bg-white rounded-lg">
-                    <Leaf className="w-5 h-5 text-green-600 mt-0.5" />
-                    <p className="text-sm text-gray-700">Bank of Canada is signaling rate cuts through 2026. If you have a variable rate, you may see automatic decreases in your payments.</p>
+                  <div className="flex items-start gap-3 p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl">
+                    <Leaf className="w-5 h-5 text-emerald-600 dark:text-emerald-400 mt-0.5 shrink-0" />
+                    <p className="text-sm text-slate-700 dark:text-slate-300">
+                      Switching from monthly to accelerated bi-weekly adds one extra full payment every year directly toward principal.
+                    </p>
                   </div>
-                  <div className="flex items-start gap-3 p-3 bg-white rounded-lg">
-                    <BarChart3 className="w-5 h-5 text-orange-600 mt-0.5" />
-                    <p className="text-sm text-gray-700">Consider locking in your renewal 120 days before expiry to secure current rates. Many lenders offer rate holds.</p>
+                  <div className="flex items-start gap-3 p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl">
+                    <BarChart3 className="w-5 h-5 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
+                    <p className="text-sm text-slate-700 dark:text-slate-300">
+                      Start comparing renewal offers 120 days before maturity to secure a rate hold with no prepayment penalty.
+                    </p>
                   </div>
                 </div>
               </Card>
@@ -810,65 +1087,209 @@ const MortgageAnalyzer: React.FC = () => {
       {/* Add/Edit Property Modal */}
       <Modal
         isOpen={showAddProperty}
-        onClose={() => { setShowAddProperty(false); setEditingPropertyId(null); }}
-        title={editingPropertyId ? 'Edit Property' : 'Add New Property'}
-        subtitle="Add or update a mortgage or HELOC in your real estate portfolio"
+        onClose={() => {
+          setShowAddProperty(false);
+          setEditingPropertyId(null);
+        }}
+        title={editingPropertyId ? 'Edit Property & Mortgage' : 'Add New Property'}
+        subtitle="Provide start date & original amount for automatic month-on-month balance deduction"
         maxWidth="2xl"
         footer={
           <>
-            <button onClick={() => { setShowAddProperty(false); setEditingPropertyId(null); }} className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl">Cancel</button>
-            <button onClick={handleAddProperty} className="px-5 py-2 bg-blue-600 text-white text-sm font-semibold rounded-xl hover:bg-blue-700">{editingPropertyId ? 'Save Changes' : 'Add Property'}</button>
+            <button
+              onClick={() => {
+                setShowAddProperty(false);
+                setEditingPropertyId(null);
+              }}
+              className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={handleSaveProperty}
+              className="px-5 py-2 bg-blue-600 text-white text-sm font-semibold rounded-xl hover:bg-blue-700"
+            >
+              {editingPropertyId ? 'Save Changes' : 'Add Property'}
+            </button>
           </>
         }
       >
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Property Name</label>
-            <input type="text" value={newProperty.name} onChange={(e) => setNewProperty({...newProperty, name: e.target.value})} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none" />
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Property Name *</label>
+            <input
+              type="text"
+              placeholder="Primary Residence"
+              value={newProperty.name}
+              onChange={(e) => setNewProperty({ ...newProperty, name: e.target.value })}
+              className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+            />
           </div>
           <div>
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Address</label>
-            <input type="text" value={newProperty.address} onChange={(e) => setNewProperty({...newProperty, address: e.target.value})} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none" />
+            <input
+              type="text"
+              value={newProperty.address}
+              onChange={(e) => setNewProperty({ ...newProperty, address: e.target.value })}
+              className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+            />
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Property Value ($)</label>
-            <input type="number" value={newProperty.propertyValue} onChange={(e) => setNewProperty({...newProperty, propertyValue: e.target.value})} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none" />
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Current Home Value</label>
+            <input
+              type="number"
+              value={newProperty.propertyValue}
+              onChange={(e) => setNewProperty({ ...newProperty, propertyValue: e.target.value })}
+              className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+            />
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Current Balance ($)</label>
-            <input type="number" value={newProperty.currentBalance} onChange={(e) => setNewProperty({...newProperty, currentBalance: e.target.value})} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none" />
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Original Loan Amount</label>
+            <input
+              type="number"
+              value={newProperty.originalAmount}
+              onChange={(e) => setNewProperty({ ...newProperty, originalAmount: e.target.value })}
+              className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Loan Start Date</label>
+            <input
+              type="date"
+              value={newProperty.startDate}
+              onChange={(e) => setNewProperty({ ...newProperty, startDate: e.target.value })}
+              className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Amortization (Months)</label>
+            <input
+              type="number"
+              placeholder="300 (25 yrs)"
+              value={newProperty.termMonths}
+              onChange={(e) => setNewProperty({ ...newProperty, termMonths: e.target.value })}
+              className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+            />
           </div>
           <div>
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Interest Rate (%)</label>
-            <input type="number" step="0.01" value={newProperty.interestRate} onChange={(e) => setNewProperty({...newProperty, interestRate: e.target.value})} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none" />
+            <input
+              type="number"
+              step="0.01"
+              value={newProperty.interestRate}
+              onChange={(e) => setNewProperty({ ...newProperty, interestRate: e.target.value })}
+              className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+            />
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Monthly Payment ($)</label>
-            <input type="number" value={newProperty.monthlyPayment} onChange={(e) => setNewProperty({...newProperty, monthlyPayment: e.target.value})} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none" />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Annual Property Tax ($/yr)</label>
-            <input type="number" placeholder="e.g. 4800" value={newProperty.propertyTaxAnnual} onChange={(e) => setNewProperty({...newProperty, propertyTaxAnnual: e.target.value})} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none" />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Home Insurance ($/mo)</label>
-            <input type="number" placeholder="e.g. 165" value={newProperty.homeInsuranceMonthly} onChange={(e) => setNewProperty({...newProperty, homeInsuranceMonthly: e.target.value})} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none" />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Condo / HOA Fee ($/mo)</label>
-            <input type="number" placeholder="0" value={newProperty.hoaMonthly} onChange={(e) => setNewProperty({...newProperty, hoaMonthly: e.target.value})} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none" />
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-sm font-medium text-slate-700 dark:text-slate-300">Monthly Payment (P&amp;I)</label>
+              <button
+                type="button"
+                onClick={handleAutoCalculatePayment}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+              >
+                <Calculator className="w-3 h-3" /> Auto-Calc
+              </button>
+            </div>
+            <input
+              type="number"
+              value={newProperty.monthlyPayment}
+              onChange={(e) => setNewProperty({ ...newProperty, monthlyPayment: e.target.value })}
+              className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+            />
           </div>
           <div>
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Loan Type</label>
-            <select value={newProperty.loanType} onChange={(e) => setNewProperty({...newProperty, loanType: e.target.value as any})} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none">
-              <option value="fixed">Fixed Rate</option>
-              <option value="variable">Variable Rate</option>
+            <select
+              value={newProperty.loanType}
+              onChange={(e) => setNewProperty({ ...newProperty, loanType: e.target.value as any })}
+              className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+            >
+              <option value="fixed">Fixed Rate (Semi-Annual)</option>
+              <option value="variable">Variable Rate (Monthly)</option>
               <option value="heloc">HELOC</option>
             </select>
           </div>
           <div>
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Payment Frequency</label>
+            <select
+              value={newProperty.paymentFrequency}
+              onChange={(e) => setNewProperty({ ...newProperty, paymentFrequency: e.target.value as any })}
+              className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+            >
+              <option value="monthly">Monthly (12/yr)</option>
+              <option value="biweekly">Bi-Weekly (26/yr)</option>
+              <option value="accelerated">Accelerated Bi-Weekly (13 mo/yr)</option>
+            </select>
+          </div>
+          <div>
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Renewal Date</label>
-            <input type="date" value={newProperty.renewalDate} onChange={(e) => setNewProperty({...newProperty, renewalDate: e.target.value})} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none" />
+            <input
+              type="date"
+              value={newProperty.renewalDate}
+              onChange={(e) => setNewProperty({ ...newProperty, renewalDate: e.target.value })}
+              className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+              Annual Property Tax ($/yr)
+            </label>
+            <input
+              type="number"
+              placeholder="4800"
+              value={newProperty.propertyTaxAnnual}
+              onChange={(e) => setNewProperty({ ...newProperty, propertyTaxAnnual: e.target.value })}
+              className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+              Home Insurance ($/mo)
+            </label>
+            <input
+              type="number"
+              placeholder="165"
+              value={newProperty.homeInsuranceMonthly}
+              onChange={(e) => setNewProperty({ ...newProperty, homeInsuranceMonthly: e.target.value })}
+              className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+              Condo / HOA Fee ($/mo)
+            </label>
+            <input
+              type="number"
+              placeholder="0"
+              value={newProperty.hoaMonthly}
+              onChange={(e) => setNewProperty({ ...newProperty, hoaMonthly: e.target.value })}
+              className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+              Optional Balance Override
+            </label>
+            <input
+              type="number"
+              placeholder="Only if syncing checkpoint"
+              value={newProperty.currentBalance}
+              onChange={(e) => setNewProperty({ ...newProperty, currentBalance: e.target.value })}
+              className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+              Balance Checkpoint Date
+            </label>
+            <input
+              type="date"
+              value={newProperty.balanceAsOfDate || ''}
+              onChange={(e) => setNewProperty({ ...newProperty, balanceAsOfDate: e.target.value })}
+              className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+            />
           </div>
         </div>
       </Modal>

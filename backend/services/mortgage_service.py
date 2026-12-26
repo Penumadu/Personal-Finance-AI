@@ -19,6 +19,15 @@ class MortgageService:
             "note": "Rates are estimates. Actual rates depend on credit score and lender."
         }
     
+    def _effective_monthly_rate(self, annual_rate: float, loan_type: str = "fixed") -> float:
+        """Canadian semi-annual compounding for fixed loans; monthly for variable/HELOC."""
+        r = annual_rate / 100.0
+        if r <= 0:
+            return 0.0
+        if loan_type.lower() == "fixed":
+            return (1.0 + r / 2.0) ** (1.0 / 6.0) - 1.0
+        return r / 12.0
+
     def analyze(
         self,
         original_principal: float,
@@ -30,26 +39,45 @@ class MortgageService:
         property_value: float,
         loan_type: str
     ) -> Dict[str, Any]:
-        """Analyze current mortgage and generate recommendations."""
-        
-        # Calculate LTV
-        ltv = (current_principal / property_value) * 100
-        equity = property_value - current_principal
-        
-        # Remaining months calculation
+        """Analyze current mortgage with month-on-month amortization to today."""
         start = datetime.strptime(start_date, "%Y-%m-%d")
-        months_elapsed = (datetime.now() - start).days // 30
-        remaining_months = max(0, term_months - months_elapsed)
-        
-        # Calculate remaining interest
+        now = datetime.now()
+        months_elapsed = max(0, (now.year - start.year) * 12 + (now.month - start.month))
+        monthly_rate = self._effective_monthly_rate(interest_rate, loan_type)
+
+        # Amortize month-on-month from original_principal (or fallback to current_principal)
+        balance = original_principal if original_principal > 0 else current_principal
+        principal_paid_to_date = 0.0
+        interest_paid_to_date = 0.0
+        for _ in range(min(months_elapsed, term_months)):
+            if balance <= 0.01:
+                balance = 0.0
+                break
+            interest = balance * monthly_rate
+            if monthly_payment <= interest:
+                interest_paid_to_date += interest
+                break
+            actual_pay = min(monthly_payment, balance + interest)
+            principal = max(0.0, actual_pay - interest)
+            balance = max(0.0, balance - principal)
+            principal_paid_to_date += principal
+            interest_paid_to_date += interest
+
+        live_balance = round(balance, 2)
+        remaining_months = max(0, term_months - months_elapsed) if live_balance > 0 else 0
+
+        # Calculate LTV & equity using live balance
+        ltv = (live_balance / property_value) * 100 if property_value > 0 else 0
+        equity = property_value - live_balance
+
+        # Calculate remaining interest from live_balance
         remaining_interest = self._calculate_remaining_interest(
-            current_principal, interest_rate, monthly_payment, remaining_months
+            live_balance, interest_rate, monthly_payment, remaining_months
         )
-        
-        # PMI check
+
+        # PMI / CMHC check
         pmi_required = ltv > 80
-        
-        # Generate recommendations
+
         recommendations = self._generate_recommendations(
             ltv=ltv,
             equity=equity,
@@ -58,8 +86,12 @@ class MortgageService:
             remaining_months=remaining_months,
             pmi_required=pmi_required
         )
-        
+
         return {
+            "live_balance": live_balance,
+            "principal_paid_to_date": round(principal_paid_to_date, 2),
+            "interest_paid_to_date": round(interest_paid_to_date, 2),
+            "months_elapsed": months_elapsed,
             "remaining_months": remaining_months,
             "total_interest_remaining": round(remaining_interest, 2),
             "monthly_payment": monthly_payment,

@@ -6,6 +6,7 @@ import { PageHeader } from './ui/PageHeader';
 import { Modal } from './ui/Modal';
 import { ChartTooltip } from './ui/ChartTooltip';
 import { useFinance, IncomeItem } from '../context/FinanceContext';
+import { formatMoney } from '../lib/financeMath';
 
 type IncomeSource = IncomeItem;
 
@@ -27,9 +28,10 @@ const frequencyMultipliers: Record<string, number> = {
 };
 
 const IncomeTracker: React.FC = () => {
-  const { income: sources, addIncome, updateIncome, removeIncome } = useFinance();
+  const { income: sources, addIncome, updateIncome, removeIncome, preferences, updatePreferences } = useFinance();
+  const currency = preferences.currency;
+  const effectiveTaxRate = preferences.effectiveTaxRate;
 
-  const [effectiveTaxRate, setEffectiveTaxRate] = useState(26);
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [newSource, setNewSource] = useState<IncomeSource>({
@@ -37,7 +39,8 @@ const IncomeTracker: React.FC = () => {
     source_type: 'salary',
     source_name: '',
     amount: '',
-    frequency: 'monthly'
+    frequency: 'monthly',
+    earner: 'Primary Earner',
   });
 
   const calculateMonthlyIncome = () => {
@@ -73,7 +76,7 @@ const IncomeTracker: React.FC = () => {
 
   const openAddModal = () => {
     setEditingId(null);
-    setNewSource({ id: '', source_type: 'salary', source_name: '', amount: '', frequency: 'monthly' });
+    setNewSource({ id: '', source_type: 'salary', source_name: '', amount: '', frequency: 'monthly', earner: 'Primary Earner' });
     setShowAddModal(true);
   };
 
@@ -138,29 +141,29 @@ const IncomeTracker: React.FC = () => {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <Card>
           <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Monthly Gross</p>
-          <p className="text-lg sm:text-2xl font-heading font-bold text-emerald-600 dark:text-emerald-400 mt-1">${totalMonthly.toLocaleString()}</p>
+          <p className="text-lg sm:text-2xl font-heading font-bold tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">{formatMoney(totalMonthly, currency)}</p>
         </Card>
         <Card>
           <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Annual Gross</p>
-          <p className="text-lg sm:text-2xl font-heading font-bold text-blue-600 dark:text-blue-400 mt-1">${totalAnnual.toLocaleString()}</p>
+          <p className="text-lg sm:text-2xl font-heading font-bold tabular-nums text-blue-600 dark:text-blue-400 mt-1">{formatMoney(totalAnnual, currency)}</p>
         </Card>
         <Card>
           <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Income Sources</p>
-          <p className="text-lg sm:text-2xl font-heading font-bold text-slate-900 dark:text-white mt-1">{sources.length}</p>
+          <p className="text-lg sm:text-2xl font-heading font-bold tabular-nums text-slate-900 dark:text-white mt-1">{sources.length}</p>
         </Card>
         <Card>
-          <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Avg / Source</p>
-          <p className="text-lg sm:text-2xl font-heading font-bold text-slate-900 dark:text-white mt-1">${(sources.length > 0 ? totalMonthly / sources.length : 0).toFixed(0)}</p>
+          <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Est. Net Monthly</p>
+          <p className="text-lg sm:text-2xl font-heading font-bold tabular-nums text-indigo-600 dark:text-indigo-400 mt-1">{formatMoney(totalMonthly * (1 - effectiveTaxRate / 100), currency)}</p>
         </Card>
       </div>
 
       {/* After-Tax Take-Home Pay Estimator */}
-      <Card title="After-Tax Take-Home Pay Estimator" subtitle="Adjust effective tax rate (Federal + Provincial/State + CPP/EI)">
+      <Card title="After-Tax Take-Home Pay Estimator" subtitle="Saved to household profile — drives Deficit/Surplus calculations site-wide">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-center">
           <div>
             <div className="flex justify-between text-sm mb-2">
-              <span className="font-medium text-gray-700">Effective Tax Rate</span>
-              <span className="font-bold text-blue-600">{effectiveTaxRate}%</span>
+              <span className="font-medium text-slate-700 dark:text-slate-300">Effective Tax Rate</span>
+              <span className="font-bold text-blue-600 dark:text-blue-400 tabular-nums">{effectiveTaxRate}%</span>
             </div>
             <input
               type="range"
@@ -168,20 +171,29 @@ const IncomeTracker: React.FC = () => {
               max={50}
               step={1}
               value={effectiveTaxRate}
-              onChange={(e) => setEffectiveTaxRate(Number(e.target.value))}
+              onChange={(e) => updatePreferences({ effectiveTaxRate: Number(e.target.value) })}
               className="w-full accent-blue-600"
             />
+            <label className="mt-3 flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={preferences.useNetIncome}
+                onChange={(e) => updatePreferences({ useNetIncome: e.target.checked })}
+                className="h-3.5 w-3.5 accent-blue-600"
+              />
+              <span>Use Net (After-Tax) income for cash flow &amp; deficit</span>
+            </label>
           </div>
-          <div className="p-4 bg-emerald-50 rounded-xl text-center">
-            <p className="text-xs text-emerald-600 font-medium uppercase">Est. Net Monthly</p>
-            <p className="text-2xl font-bold text-emerald-900 mt-1">
-              ${Math.round(totalMonthly * (1 - effectiveTaxRate / 100)).toLocaleString()}
+          <div className="p-4 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-100 dark:border-emerald-900/50 rounded-xl text-center">
+            <p className="text-xs text-emerald-700 dark:text-emerald-400 font-medium uppercase">Est. Net Monthly</p>
+            <p className="text-2xl font-bold tabular-nums text-emerald-900 dark:text-emerald-200 mt-1">
+              {formatMoney(totalMonthly * (1 - effectiveTaxRate / 100), currency)}
             </p>
           </div>
-          <div className="p-4 bg-blue-50 rounded-xl text-center">
-            <p className="text-xs text-blue-600 font-medium uppercase">Est. Net Annual</p>
-            <p className="text-2xl font-bold text-blue-900 mt-1">
-              ${Math.round(totalAnnual * (1 - effectiveTaxRate / 100)).toLocaleString()}
+          <div className="p-4 bg-blue-50 dark:bg-blue-950/40 border border-blue-100 dark:border-blue-900/50 rounded-xl text-center">
+            <p className="text-xs text-blue-700 dark:text-blue-400 font-medium uppercase">Est. Net Annual</p>
+            <p className="text-2xl font-bold tabular-nums text-blue-900 dark:text-blue-200 mt-1">
+              {formatMoney(totalAnnual * (1 - effectiveTaxRate / 100), currency)}
             </p>
           </div>
         </div>
@@ -258,20 +270,27 @@ const IncomeTracker: React.FC = () => {
                       <div className="w-4 h-4 rounded-full" style={{ backgroundColor: typeColors[source.source_type] }} />
                     </div>
                     <div>
-                      <h4 className="font-semibold">{source.source_name}</h4>
-                      <span className="text-xs text-gray-500 capitalize px-2 py-1 bg-gray-200 rounded-full">
-                        {source.source_type}
-                      </span>
+                      <h4 className="font-semibold text-slate-900 dark:text-white">{source.source_name}</h4>
+                      <div className="flex items-center gap-1.5 mt-0.5">
+                        <span className="text-[11px] text-slate-600 dark:text-slate-300 capitalize px-2 py-0.5 bg-slate-200/80 dark:bg-slate-700 rounded-full">
+                          {source.source_type}
+                        </span>
+                        {source.earner && (
+                          <span className="text-[11px] text-blue-700 dark:text-blue-300 px-2 py-0.5 bg-blue-100/80 dark:bg-blue-950/60 rounded-full">
+                            {source.earner}
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
                 <div className="flex items-center justify-between">
-                  <div className="text-sm text-gray-500">
+                  <div className="text-sm text-slate-500 dark:text-slate-400">
                     {source.frequency.charAt(0).toUpperCase() + source.frequency.slice(1)}
                   </div>
-                  <div className="text-right">
-                    <p className="text-lg font-bold text-gray-900">${parseFloat(source.amount).toLocaleString()}</p>
-                    <p className="text-xs text-green-600">${monthlyAmount.toLocaleString()}/month</p>
+                  <div className="text-right tabular-nums">
+                    <p className="text-lg font-bold text-slate-900 dark:text-white">{formatMoney(parseFloat(source.amount) || 0, currency)}</p>
+                    <p className="text-xs text-emerald-600 dark:text-emerald-400">{formatMoney(monthlyAmount, currency)}/month</p>
                   </div>
                 </div>
               </div>
@@ -298,16 +317,26 @@ const IncomeTracker: React.FC = () => {
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Source Name</label>
             <input type="text" value={newSource.source_name} onChange={e => setNewSource({ ...newSource, source_name: e.target.value })} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none" placeholder="e.g., Acme Corp Salary" />
           </div>
-          <div>
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Source Type</label>
-            <select value={newSource.source_type} onChange={e => setNewSource({ ...newSource, source_type: e.target.value })} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none">
-              <option value="salary">Salary</option>
-              <option value="freelance">Freelance</option>
-              <option value="investment">Investment</option>
-              <option value="rental">Rental</option>
-              <option value="benefits">Benefits</option>
-              <option value="other">Other</option>
-            </select>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Source Type</label>
+              <select value={newSource.source_type} onChange={e => setNewSource({ ...newSource, source_type: e.target.value })} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none">
+                <option value="salary">Salary</option>
+                <option value="freelance">Freelance</option>
+                <option value="investment">Investment</option>
+                <option value="rental">Rental</option>
+                <option value="benefits">Benefits</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Family Member</label>
+              <select value={newSource.earner || 'Primary Earner'} onChange={e => setNewSource({ ...newSource, earner: e.target.value })} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none">
+                <option value="Primary Earner">Primary Earner</option>
+                <option value="Partner">Partner</option>
+                <option value="Household">Household</option>
+              </select>
+            </div>
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>

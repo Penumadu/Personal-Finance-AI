@@ -20,6 +20,7 @@ import {
   Check,
   Search,
   ArrowRight,
+  FileText,
 } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { FinanceProvider, useFinance } from './context/FinanceContext';
@@ -31,8 +32,10 @@ import IncomeTracker from './components/IncomeTracker';
 import InvestmentsTracker from './components/InvestmentsTracker';
 import BudgetAnalyzer from './components/BudgetAnalyzer';
 import Dashboard from './components/Dashboard';
-import AIInsights, { Page } from './components/AIInsights';
+import FamilySummary from './components/FamilySummary';
+import AIInsights from './components/AIInsights';
 import AIChatAssistant from './components/AIChatAssistant';
+import type { Page } from './types';
 
 type SettingsTab = 'profile' | 'notifications' | 'security' | 'appearance';
 
@@ -45,6 +48,9 @@ const AppContent: React.FC = () => {
   const [commandQuery, setCommandQuery] = useState('');
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('profile');
   const [profileName, setProfileName] = useState(preferences.fullName);
+  const [profileHousehold, setProfileHousehold] = useState(preferences.householdName);
+  const [profileTaxRate, setProfileTaxRate] = useState(preferences.effectiveTaxRate);
+  const [profileUseNet, setProfileUseNet] = useState(preferences.useNetIncome);
   const [profileCurrency, setProfileCurrency] = useState(preferences.currency);
   const [savedNotice, setSavedNotice] = useState(false);
 
@@ -78,6 +84,7 @@ const AppContent: React.FC = () => {
 
   const navItems = [
     { id: 'dashboard' as Page, label: 'Dashboard', icon: Home },
+    { id: 'summary' as Page, label: 'Family Summary', icon: FileText },
     { id: 'insights' as Page, label: 'AI Insights', icon: Lightbulb },
     { id: 'mortgage' as Page, label: 'Mortgage', icon: TrendingUp },
     { id: 'credit-card' as Page, label: 'Credit Cards', icon: CreditCard },
@@ -91,6 +98,8 @@ const AppContent: React.FC = () => {
     switch (currentPage) {
       case 'dashboard':
         return <Dashboard onNavigate={setCurrentPage} />;
+      case 'summary':
+        return <FamilySummary onNavigate={setCurrentPage} />;
       case 'mortgage':
         return <MortgageAnalyzer />;
       case 'credit-card':
@@ -111,7 +120,13 @@ const AppContent: React.FC = () => {
   };
 
   const handleSaveProfile = () => {
-    updatePreferences({ fullName: profileName, currency: profileCurrency });
+    updatePreferences({
+      fullName: profileName,
+      householdName: profileHousehold || 'The Finance Family',
+      effectiveTaxRate: Math.max(0, Math.min(60, Number(profileTaxRate) || 0)),
+      useNetIncome: profileUseNet,
+      currency: profileCurrency,
+    });
     setSavedNotice(true);
     setTimeout(() => setSavedNotice(false), 2000);
   };
@@ -166,6 +181,9 @@ const AppContent: React.FC = () => {
               <button
                 onClick={() => {
                   setProfileName(preferences.fullName);
+                  setProfileHousehold(preferences.householdName);
+                  setProfileTaxRate(preferences.effectiveTaxRate);
+                  setProfileUseNet(preferences.useNetIncome);
                   setProfileCurrency(preferences.currency);
                   setShowSettings(true);
                 }}
@@ -202,7 +220,7 @@ const AppContent: React.FC = () => {
                 Overview
               </p>
               <div className="space-y-1">
-                {navItems.slice(0, 2).map((item) => {
+                {navItems.slice(0, 3).map((item) => {
                   const Icon = item.icon;
                   const active = currentPage === item.id;
                   return (
@@ -228,7 +246,7 @@ const AppContent: React.FC = () => {
                 Wealth &amp; Debt
               </p>
               <div className="space-y-1">
-                {navItems.slice(2).map((item) => {
+                {navItems.slice(3).map((item) => {
                   const Icon = item.icon;
                   const active = currentPage === item.id;
                   return (
@@ -420,6 +438,39 @@ const AppContent: React.FC = () => {
                           disabled
                           className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-slate-500 rounded-lg outline-none"
                         />
+                      </div>
+                      <div>
+                        <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Household / Family Name</label>
+                        <input
+                          type="text"
+                          value={profileHousehold}
+                          onChange={(e) => setProfileHousehold(e.target.value)}
+                          className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Default Tax Rate (%)</label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={60}
+                            value={profileTaxRate}
+                            onChange={(e) => setProfileTaxRate(Number(e.target.value))}
+                            className="w-full px-3 py-2 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-lg focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 outline-none"
+                          />
+                        </div>
+                        <div className="flex items-end pb-2">
+                          <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={profileUseNet}
+                              onChange={(e) => setProfileUseNet(e.target.checked)}
+                              className="h-4 w-4 accent-blue-600"
+                            />
+                            <span>Use Net (After-Tax)</span>
+                          </label>
+                        </div>
                       </div>
                       <div>
                         <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Currency Preference</label>

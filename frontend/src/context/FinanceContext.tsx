@@ -10,6 +10,7 @@ import {
   SAMPLE_MORTGAGES,
   SAMPLE_TRANSACTIONS,
   SAMPLE_BUDGETS,
+  SAMPLE_RECURRING_BILLS,
 } from '../lib/sampleData';
 
 export interface InvestmentItem {
@@ -30,6 +31,7 @@ export interface IncomeItem {
   source_name: string;
   amount: string;
   frequency: string;
+  earner?: string;
 }
 
 export interface CreditCardItem {
@@ -65,6 +67,17 @@ export interface MortgageItem {
   loanType: 'fixed' | 'variable' | 'heloc';
   renewalDate: string;
   paymentFrequency: 'monthly' | 'biweekly' | 'accelerated';
+  balanceAsOfDate?: string;
+}
+
+export interface RecurringBillItem {
+  id: string;
+  name: string;
+  category: string;
+  amount: string;
+  frequency: 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'yearly';
+  essential: boolean;
+  dueDay?: string;
 }
 
 export interface TransactionItem {
@@ -91,7 +104,10 @@ export interface FinancialGoalItem {
 
 export interface UserPreferences {
   fullName: string;
+  householdName: string;
   currency: 'CAD' | 'USD' | 'EUR' | 'GBP';
+  effectiveTaxRate: number;
+  useNetIncome: boolean;
   darkMode: boolean;
   notifications: {
     rateAlerts: boolean;
@@ -102,7 +118,10 @@ export interface UserPreferences {
 
 const DEFAULT_PREFS: UserPreferences = {
   fullName: 'Srini Finance',
+  householdName: 'The Finance Family',
   currency: 'CAD',
+  effectiveTaxRate: 25,
+  useNetIncome: true,
   darkMode: false,
   notifications: {
     rateAlerts: true,
@@ -118,6 +137,7 @@ const STORAGE_KEYS = {
   debts: 'guest_debts',
   mortgages: 'guest_mortgages',
   transactions: 'guest_transactions',
+  recurringBills: 'guest_recurring_bills',
   budgets: 'guest_budgets',
   goals: 'guest_goals',
   preferences: 'financeai_preferences',
@@ -144,6 +164,7 @@ interface FinanceContextType {
   debts: DebtItem[];
   mortgages: MortgageItem[];
   transactions: TransactionItem[];
+  recurringBills: RecurringBillItem[];
   budgets: BudgetLimitItem[];
   goals: FinancialGoalItem[];
   preferences: UserPreferences;
@@ -168,6 +189,9 @@ interface FinanceContextType {
   updateTransaction: (id: string, item: Omit<TransactionItem, 'id'>) => Promise<void>;
   addTransactionsBulk: (items: Omit<TransactionItem, 'id'>[]) => Promise<void>;
   removeTransaction: (id: string) => Promise<void>;
+  addRecurringBill: (item: Omit<RecurringBillItem, 'id'>) => Promise<void>;
+  updateRecurringBill: (id: string, item: Omit<RecurringBillItem, 'id'>) => Promise<void>;
+  removeRecurringBill: (id: string) => Promise<void>;
   updateBudgetLimit: (category: string, limit: string) => Promise<void>;
   addGoal: (goal: Omit<FinancialGoalItem, 'id'>) => Promise<void>;
   updateGoal: (id: string, goal: Omit<FinancialGoalItem, 'id'>) => Promise<void>;
@@ -187,11 +211,20 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [debts, setDebts] = useState<DebtItem[]>([]);
   const [mortgages, setMortgages] = useState<MortgageItem[]>([]);
   const [transactions, setTransactions] = useState<TransactionItem[]>([]);
+  const [recurringBills, setRecurringBills] = useState<RecurringBillItem[]>([]);
   const [budgets, setBudgets] = useState<BudgetLimitItem[]>(SAMPLE_BUDGETS);
   const [goals, setGoals] = useState<FinancialGoalItem[]>(DEFAULT_GOALS);
-  const [preferences, setPreferences] = useState<UserPreferences>(() =>
-    loadGuestItem(STORAGE_KEYS.preferences, DEFAULT_PREFS)
-  );
+  const [preferences, setPreferences] = useState<UserPreferences>(() => {
+    const loaded = loadGuestItem<Partial<UserPreferences>>(STORAGE_KEYS.preferences, DEFAULT_PREFS);
+    return {
+      ...DEFAULT_PREFS,
+      ...loaded,
+      notifications: {
+        ...DEFAULT_PREFS.notifications,
+        ...(loaded?.notifications || {}),
+      },
+    };
+  });
 
   // Sync dark mode class on <html>
   useEffect(() => {
@@ -216,6 +249,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setDebts(loadGuestItem(STORAGE_KEYS.debts, SAMPLE_DEBTS));
       setMortgages(loadGuestItem(STORAGE_KEYS.mortgages, SAMPLE_MORTGAGES as MortgageItem[]));
       setTransactions(loadGuestItem(STORAGE_KEYS.transactions, SAMPLE_TRANSACTIONS));
+      setRecurringBills(loadGuestItem(STORAGE_KEYS.recurringBills, SAMPLE_RECURRING_BILLS as RecurringBillItem[]));
       setBudgets(loadGuestItem(STORAGE_KEYS.budgets, SAMPLE_BUDGETS));
       setGoals(loadGuestItem(STORAGE_KEYS.goals, DEFAULT_GOALS));
       setLoading(false);
@@ -243,6 +277,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     subscribeCol<DebtItem>('debts', setDebts);
     subscribeCol<MortgageItem>('mortgages', setMortgages);
     subscribeCol<TransactionItem>('transactions', setTransactions, true);
+    subscribeCol<RecurringBillItem>('recurring_bills', setRecurringBills);
 
     const unsubBudgets = onSnapshot(doc(firestore, 'budgets', user.uid), (docSnap) => {
       if (docSnap.exists() && docSnap.data().limits) {
@@ -510,6 +545,42 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     await deleteDoc(doc(db!, 'transactions', id));
   }, [isGuest]);
 
+  const addRecurringBill = useCallback(async (item: Omit<RecurringBillItem, 'id'>) => {
+    if (isGuest) {
+      setRecurringBills((prev) => {
+        const next = [...prev, { ...item, id: genId() }];
+        localStorage.setItem(STORAGE_KEYS.recurringBills, JSON.stringify(next));
+        return next;
+      });
+      return;
+    }
+    await addDoc(collection(db!, 'recurring_bills'), { ...item, userId: user!.uid, createdAt: new Date().toISOString() });
+  }, [isGuest, user]);
+
+  const updateRecurringBill = useCallback(async (id: string, item: Omit<RecurringBillItem, 'id'>) => {
+    if (isGuest) {
+      setRecurringBills((prev) => {
+        const next = prev.map((i) => (i.id === id ? { ...item, id } : i));
+        localStorage.setItem(STORAGE_KEYS.recurringBills, JSON.stringify(next));
+        return next;
+      });
+      return;
+    }
+    await updateDoc(doc(db!, 'recurring_bills', id), { ...item });
+  }, [isGuest]);
+
+  const removeRecurringBill = useCallback(async (id: string) => {
+    if (isGuest) {
+      setRecurringBills((prev) => {
+        const next = prev.filter((i) => i.id !== id);
+        localStorage.setItem(STORAGE_KEYS.recurringBills, JSON.stringify(next));
+        return next;
+      });
+      return;
+    }
+    await deleteDoc(doc(db!, 'recurring_bills', id));
+  }, [isGuest]);
+
   const updateBudgetLimit = useCallback(async (category: string, limit: string) => {
     const next = budgets.map((b) => (b.category === category ? { ...b, limit } : b));
     setBudgets(next);
@@ -575,6 +646,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setDebts(SAMPLE_DEBTS);
     setMortgages(SAMPLE_MORTGAGES as MortgageItem[]);
     setTransactions(SAMPLE_TRANSACTIONS);
+    setRecurringBills(SAMPLE_RECURRING_BILLS as RecurringBillItem[]);
     setBudgets(SAMPLE_BUDGETS);
     setGoals(DEFAULT_GOALS);
   }, []);
@@ -588,6 +660,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         debts,
         mortgages,
         transactions,
+        recurringBills,
         budgets,
         goals,
         preferences,
@@ -611,6 +684,9 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         updateTransaction,
         addTransactionsBulk,
         removeTransaction,
+        addRecurringBill,
+        updateRecurringBill,
+        removeRecurringBill,
         updateBudgetLimit,
         addGoal,
         updateGoal,

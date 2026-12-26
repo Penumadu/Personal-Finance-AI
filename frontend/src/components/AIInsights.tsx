@@ -3,9 +3,14 @@ import { Lightbulb, TrendingDown, TrendingUp, AlertCircle, ArrowRight, Wallet, S
 import Card from './ui/Card';
 import { PageHeader } from './ui/PageHeader';
 import { useFinance } from '../context/FinanceContext';
-import { getMonthlyIncome, getMonthlyExpenses } from '../lib/financeMath';
-
-export type Page = 'dashboard' | 'mortgage' | 'credit-card' | 'debt' | 'income' | 'investments' | 'budget' | 'insights';
+import {
+  calculateFamilyCashFlow,
+  getMortgageSnapshotAsOf,
+  getRecurringBillMonthlyAmount,
+  getYearMonthKey,
+  formatMoney,
+} from '../lib/financeMath';
+import type { Page } from '../types';
 
 interface AIInsightsProps {
   onNavigate?: (page: Page) => void;
@@ -28,18 +33,49 @@ interface Suggestion {
 }
 
 const AIInsights: React.FC<AIInsightsProps> = ({ onNavigate }) => {
-  const { investments, income, creditCards, debts, mortgages, transactions, budgets } = useFinance();
+  const { investments, income, creditCards, debts, mortgages, recurringBills, transactions, budgets, preferences } = useFinance();
   const data = { investments, income, creditCards, debts, mortgages, transactions, budgets };
+  const currency = preferences.currency;
+  const liquidSavings = investments.filter(i => i.type === 'savings').reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
+  const cashFlow = calculateFamilyCashFlow({
+    income,
+    mortgages,
+    recurringBills,
+    transactions,
+    debts,
+    creditCards,
+    effectiveTaxRate: preferences.effectiveTaxRate,
+    useNetIncome: preferences.useNetIncome,
+    liquidSavings,
+  });
 
   const generateSuggestions = (): Suggestion[] => {
     const suggestions: Suggestion[] = [];
 
-    // 1. Mortgage Refinance Suggestion (Detailed)
-    const marketRate = 4.85; // Current demo market rate
+    // 0. Priority Alert: Family Monthly Deficit
+    if (cashFlow.isDeficit) {
+      suggestions.push({
+        id: 'family-monthly-deficit',
+        type: 'critical',
+        category: 'savings',
+        title: `Action Needed: Monthly Deficit of -${formatMoney(cashFlow.monthlyDeficitAmount, currency)}`,
+        description: `Your total monthly family outflows (${formatMoney(cashFlow.totalMonthlyExpenses, currency)}) exceed your ${preferences.useNetIncome ? 'after-tax take-home income' : 'gross income'} (${formatMoney(cashFlow.effectiveIncomeUsed, currency)}). Annual shortfall: -${formatMoney(cashFlow.monthlyDeficitAmount * 12, currency)}.`,
+        impact: cashFlow.deficitRunwayMonths !== null
+          ? `Runway: ~${cashFlow.deficitRunwayMonths.toFixed(1)} mo`
+          : `-${formatMoney(cashFlow.monthlyDeficitAmount, currency)}/mo`,
+        action: 'Open Full Family Summary',
+        targetPage: 'summary',
+        icon: AlertCircle,
+      });
+    }
+
+    // 1. Mortgage Refinance Suggestion (Using live amortized balance today)
+    const marketRate = 4.85;
     data.mortgages.forEach(m => {
-      const currentRate = parseFloat(m.interestRate);
-      const balance = parseFloat(m.currentBalance);
-      const termMonths = parseInt(m.termMonths) || 300;
+      const snap = getMortgageSnapshotAsOf(m);
+      const currentRate = parseFloat(m.interestRate) || 0;
+      const balance = snap.liveBalance;
+      const termMonths = snap.remainingMonths || parseInt(m.termMonths) || 300;
       const renewalDate = m.renewalDate ? new Date(m.renewalDate) : null;
       const monthsToRenewal = renewalDate
         ? Math.max(0, Math.round((renewalDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24 * 30)))
@@ -227,21 +263,27 @@ const AIInsights: React.FC<AIInsightsProps> = ({ onNavigate }) => {
         }
     }
 
-    // 6. Budget Insights
-    if (data.transactions.length > 0 && data.budgets.length > 0) {
+    // 6. Budget Insights (Current month transactions + recurring bills + housing PITI+HOA)
+    const currMonthKey = getYearMonthKey();
+    if (data.budgets.length > 0) {
         data.budgets.forEach(budget => {
-            const spent = data.transactions
-                .filter(tx => tx.category === budget.category)
-                .reduce((sum, tx) => sum + parseFloat(tx.amount), 0);
+            const txSpent = data.transactions
+                .filter(tx => tx.category === budget.category && (tx.date || '').slice(0, 7) === currMonthKey)
+                .reduce((sum, tx) => sum + (parseFloat(tx.amount) || 0), 0);
+            const billsSpent = recurringBills
+                .filter(b => b.category === budget.category)
+                .reduce((sum, b) => sum + getRecurringBillMonthlyAmount(b), 0);
+            const spent = txSpent + billsSpent + (budget.category === 'Housing' ? cashFlow.housingMonthly : 0);
+            const limit = parseFloat(budget.limit) || 0;
             
-            if (spent > parseFloat(budget.limit)) {
+            if (limit > 0 && spent > limit) {
                 suggestions.push({
                     id: `budget-${budget.category}`,
                     type: 'critical',
                     category: 'savings',
                     title: `Over Budget: ${budget.category}`,
-                    description: `You have spent $${spent.toFixed(2)} in ${budget.category}, exceeding your limit of $${budget.limit}. Consider reducing spending here next month.`,
-                    impact: `Save $${(spent - parseFloat(budget.limit)).toFixed(2)} by adhering to budget`,
+                    description: `You have spent ${formatMoney(spent, currency, 2)} in ${budget.category}, exceeding your limit of ${formatMoney(limit, currency)}.`,
+                    impact: `Save ${formatMoney(spent - limit, currency)} by adhering to budget`,
                     action: 'Review Budget',
                     targetPage: 'budget',
                     icon: AlertCircle
@@ -255,15 +297,15 @@ const AIInsights: React.FC<AIInsightsProps> = ({ onNavigate }) => {
 
   const suggestions = generateSuggestions();
 
-  const monthlyIncome = getMonthlyIncome(income);
-  const { totalMonthlyOutflow, mortgagePayments, debtPayments } = getMonthlyExpenses(transactions, mortgages, debts, creditCards, budgets);
-  const savingsRate = monthlyIncome > 0 ? ((monthlyIncome - totalMonthlyOutflow) / monthlyIncome) * 100 : 0;
-  const dtiRatio = monthlyIncome > 0 ? ((mortgagePayments + debtPayments) / monthlyIncome) * 100 : 0;
-  const liquidSavings = investments.filter(i => i.type === 'savings').reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
+  const monthlyIncome = cashFlow.effectiveIncomeUsed;
+  const totalMonthlyOutflow = cashFlow.totalMonthlyExpenses;
+  const savingsRate = cashFlow.savingsRate;
+  const dtiRatio = monthlyIncome > 0 ? ((cashFlow.housingMonthly + cashFlow.debtPaymentsMonthly) / monthlyIncome) * 100 : 0;
   const emergencyRunway = totalMonthlyOutflow > 0 ? liquidSavings / totalMonthlyOutflow : 0;
+  const totalLiveMortgageDebt = mortgages.reduce((s, m) => s + getMortgageSnapshotAsOf(m).liveBalance, 0);
   const totalAssets = investments.reduce((s, i) => s + (parseFloat(i.value) || 0), 0) + mortgages.reduce((s, m) => s + (parseFloat(m.propertyValue) || 0), 0);
-  const totalLiabilities = creditCards.reduce((s, c) => s + (parseFloat(c.balance) || 0), 0) + debts.reduce((s, d) => s + (parseFloat(d.balance) || 0), 0) + mortgages.reduce((s, m) => s + (parseFloat(m.currentBalance) || 0), 0);
-  const netWorthToIncome = monthlyIncome > 0 ? (totalAssets - totalLiabilities) / (monthlyIncome * 12) : 0;
+  const totalLiabilities = creditCards.reduce((s, c) => s + (parseFloat(c.balance) || 0), 0) + debts.reduce((s, d) => s + (parseFloat(d.balance) || 0), 0) + totalLiveMortgageDebt;
+  const netWorthToIncome = cashFlow.grossMonthlyIncome > 0 ? (totalAssets - totalLiabilities) / (cashFlow.grossMonthlyIncome * 12) : 0;
 
   return (
     <div className="space-y-6">

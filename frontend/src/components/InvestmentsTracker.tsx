@@ -6,11 +6,13 @@ import { PageHeader, SegmentedTabs } from './ui/PageHeader';
 import { Modal } from './ui/Modal';
 import { ChartTooltip } from './ui/ChartTooltip';
 import { useFinance, InvestmentItem } from '../context/FinanceContext';
+import { formatMoney } from '../lib/financeMath';
 
 type Investment = InvestmentItem;
 
 const InvestmentsTracker: React.FC = () => {
-  const { investments, addInvestment, updateInvestment, removeInvestment } = useFinance();
+  const { investments, addInvestment, updateInvestment, removeInvestment, preferences } = useFinance();
+  const currency = preferences.currency;
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -193,9 +195,9 @@ const InvestmentsTracker: React.FC = () => {
       {/* Summary Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         {[
-          { label: 'Total Portfolio', value: `$${totalValue.toLocaleString()}`, color: 'text-slate-900 dark:text-white' },
+          { label: 'Total Portfolio', value: formatMoney(totalValue, currency), color: 'text-slate-900 dark:text-white' },
           { label: 'Weighted Return', value: `${weightedReturn.toFixed(2)}%`, color: 'text-emerald-600 dark:text-emerald-400' },
-          { label: 'YTD Gains', value: `$${totalYTD.toLocaleString(undefined, { maximumFractionDigits: 0 })}`, color: 'text-blue-600 dark:text-blue-400' },
+          { label: 'YTD Gains', value: formatMoney(totalYTD, currency), color: 'text-blue-600 dark:text-blue-400' },
           { label: 'Accounts', value: `${investments.length}`, color: 'text-slate-900 dark:text-white' },
         ].map((stat) => (
           <Card key={stat.label}>
@@ -469,28 +471,28 @@ const InvestmentsTracker: React.FC = () => {
       })()}
 
       {/* Canadian Investment Tips */}
-      <Card title="Canadian Investment Insights" className="bg-gradient-to-br from-green-50 to-teal-50">
+      <Card title="Canadian Investment Insights" subtitle="Tax-advantaged planning tips">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="p-4 bg-white rounded-lg">
+          <div className="p-4 bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 rounded-xl">
             <div className="flex items-center gap-2 mb-2">
-              <Shield className="w-5 h-5 text-green-600" />
-              <h4 className="font-semibold text-gray-900">TFSA vs RRSP</h4>
+              <Shield className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+              <h4 className="font-semibold text-slate-900 dark:text-white">TFSA vs RRSP</h4>
             </div>
-            <p className="text-sm text-gray-600">TFSA is better if you're in a lower tax bracket. RRSP benefits more in higher brackets with larger deductions.</p>
+            <p className="text-sm text-slate-600 dark:text-slate-300">TFSA is better if you're in a lower tax bracket. RRSP benefits more in higher brackets with larger deductions.</p>
           </div>
-          <div className="p-4 bg-white rounded-lg">
+          <div className="p-4 bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 rounded-xl">
             <div className="flex items-center gap-2 mb-2">
-              <TrendingUp className="w-5 h-5 text-blue-600" />
-              <h4 className="font-semibold text-gray-900">Contribution Room</h4>
+              <TrendingUp className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+              <h4 className="font-semibold text-slate-900 dark:text-white">Contribution Room</h4>
             </div>
-            <p className="text-sm text-gray-600">2026 TFSA limit is $7,000. RRSP is 18% of previous year's earned income, up to $32,490.</p>
+            <p className="text-sm text-slate-600 dark:text-slate-300">2026 TFSA limit is $7,000. RRSP is 18% of previous year's earned income, up to $32,490.</p>
           </div>
-          <div className="p-4 bg-white rounded-lg">
+          <div className="p-4 bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 rounded-xl">
             <div className="flex items-center gap-2 mb-2">
-              <Building2 className="w-5 h-5 text-purple-600" />
-              <h4 className="font-semibold text-gray-900">Diversification</h4>
+              <Building2 className="w-5 h-5 text-purple-600 dark:text-purple-400" />
+              <h4 className="font-semibold text-slate-900 dark:text-white">Diversification</h4>
             </div>
-            <p className="text-sm text-gray-600">Consider holding US stocks in RRSP to avoid 15% withholding tax on dividends paid to US companies.</p>
+            <p className="text-sm text-slate-600 dark:text-slate-300">Consider holding US stocks in RRSP to avoid 15% withholding tax on dividends paid to US companies.</p>
           </div>
         </div>
       </Card>

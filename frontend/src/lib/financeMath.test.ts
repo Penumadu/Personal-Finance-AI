@@ -1,0 +1,112 @@
+import assert from 'node:assert/strict';
+import {
+  getEffectiveMonthlyRate,
+  calculateMortgagePayment,
+  buildMortgageAmortizationSchedule,
+  getMortgageSnapshotAsOf,
+  calculateFamilyCashFlow,
+} from './financeMath.ts';
+
+// 1. Canadian fixed semi-annual compounding vs variable monthly compounding
+const fixedMonthly = getEffectiveMonthlyRate(5.24, 'fixed');
+const variableMonthly = getEffectiveMonthlyRate(5.24, 'variable');
+assert.ok(fixedMonthly > 0, 'Fixed monthly rate should be positive');
+assert.ok(fixedMonthly < variableMonthly, 'Canadian semi-annual fixed monthly rate should be slightly lower than monthly compounding');
+
+// 2. Payment formula accuracy
+const payment = calculateMortgagePayment(600000, 5.24, 300, 'fixed');
+assert.ok(payment > 3500 && payment < 3700, `Expected payment ~$3572, got ${payment}`);
+assert.equal(calculateMortgagePayment(0, 5.24, 300, 'fixed'), 0);
+assert.equal(calculateMortgagePayment(600000, 5.24, 0, 'fixed'), 0);
+
+// 3. Month-on-month amortization schedule integrity
+const mortgage = {
+  id: 'm1',
+  name: 'Primary Home',
+  address: '123 Maple St',
+  propertyValue: '850000',
+  currentBalance: '600000',
+  originalAmount: '600000',
+  interestRate: '5.24',
+  monthlyPayment: String(payment),
+  propertyTaxAnnual: '4800',
+  homeInsuranceMonthly: '165',
+  hoaMonthly: '0',
+  startDate: '2023-05-15',
+  termMonths: '300',
+  loanType: 'fixed' as const,
+  renewalDate: '2028-05-15',
+  paymentFrequency: 'monthly' as const,
+};
+
+const sched = buildMortgageAmortizationSchedule(mortgage);
+assert.ok(sched.length > 290 && sched.length <= 305, `Expected ~300 months, got ${sched.length}`);
+assert.ok(sched[sched.length - 1].closingBalance < 0.01, 'Final balance must be paid off to zero');
+
+for (let i = 0; i < sched.length; i++) {
+  const row = sched[i];
+  assert.ok(
+    Math.abs((row.openingBalance - row.principalPaid) - row.closingBalance) < 0.01,
+    `Month ${row.monthIndex}: opening - principal !== closing`
+  );
+  if (i > 0) {
+    assert.ok(row.closingBalance <= sched[i - 1].closingBalance, 'Balance must strictly decrease month-on-month');
+  }
+}
+
+// 4. Snapshot as of today deducts elapsed months automatically
+const snap = getMortgageSnapshotAsOf(mortgage, new Date(2026, 11, 26)); // Dec 2026
+assert.ok(snap.monthsElapsed > 40, `Expected >40 months elapsed from May 2023 to Dec 2026, got ${snap.monthsElapsed}`);
+assert.ok(snap.liveBalance < 600000, 'Live balance must be less than original amount');
+assert.ok(snap.principalPaidToDate > 0, 'Principal paid to date must be positive');
+assert.ok(Math.abs(snap.equityToday - (850000 - snap.liveBalance)) < 0.01, 'Equity must equal value minus live balance');
+
+// 5. Accelerated bi-weekly pays off faster with less total interest
+const accelSched = buildMortgageAmortizationSchedule({ ...mortgage, paymentFrequency: 'accelerated' });
+assert.ok(accelSched.length < sched.length, 'Accelerated bi-weekly must pay off sooner');
+assert.ok(
+  accelSched[accelSched.length - 1].cumulativeInterest < sched[sched.length - 1].cumulativeInterest,
+  'Accelerated bi-weekly must incur less total interest'
+);
+
+// 6. Family Cash Flow — Deficit scenario (Net income default)
+const deficitCF = calculateFamilyCashFlow({
+  income: [{ id: 'i1', source_type: 'salary', source_name: 'Salary', amount: '8000', frequency: 'monthly' }],
+  mortgages: [mortgage], // ~$3572 P&I + $400 tax + $165 ins = ~$4137
+  recurringBills: [
+    { id: 'b1', name: 'Groceries', category: 'Food', amount: '1200', frequency: 'monthly', essential: true },
+    { id: 'b2', name: 'Childcare', category: 'Childcare & Family', amount: '1200', frequency: 'monthly', essential: true },
+  ],
+  transactions: [{ id: 't1', date: '2026-12-10', description: 'Dining', amount: '300', category: 'Food' }],
+  debts: [{ id: 'd1', name: 'Car', balance: '10000', interest_rate: '6', minimum_payment: '400' }],
+  creditCards: [],
+  effectiveTaxRate: 25,
+  useNetIncome: true,
+  liquidSavings: 12000,
+  monthKey: '2026-12',
+});
+
+assert.equal(deficitCF.grossMonthlyIncome, 8000);
+assert.equal(deficitCF.netMonthlyIncome, 6000);
+assert.equal(deficitCF.isDeficit, true);
+assert.ok(deficitCF.monthlyDeficitAmount > 1000, `Expected deficit > $1000, got ${deficitCF.monthlyDeficitAmount}`);
+assert.ok(Math.abs(deficitCF.annualNetCashFlow + deficitCF.monthlyDeficitAmount * 12) < 0.01);
+assert.ok(deficitCF.deficitRunwayMonths !== null && deficitCF.deficitRunwayMonths > 0);
+
+// 7. Family Cash Flow — Surplus scenario
+const surplusCF = calculateFamilyCashFlow({
+  income: [{ id: 'i1', source_type: 'salary', source_name: 'Dual Income', amount: '16000', frequency: 'monthly' }],
+  mortgages: [mortgage],
+  recurringBills: [{ id: 'b1', name: 'Groceries', category: 'Food', amount: '900', frequency: 'monthly', essential: true }],
+  transactions: [],
+  debts: [],
+  creditCards: [],
+  effectiveTaxRate: 25,
+  useNetIncome: true,
+  monthKey: '2026-12',
+});
+assert.equal(surplusCF.netMonthlyIncome, 12000);
+assert.equal(surplusCF.isDeficit, false);
+assert.ok(surplusCF.monthlySurplusAmount > 6000);
+
+console.log('ALL FINANCE MATH TESTS PASSED (7/7)');

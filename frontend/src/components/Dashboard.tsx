@@ -3,14 +3,14 @@ import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, BarChart, Bar, Legend
 } from 'recharts';
-import { TrendingUp, CreditCard, Target, AlertTriangle, ArrowUpRight, PiggyBank, PieChart as PieChartIcon, ShieldCheck, Plus, X, LayoutDashboard, Pencil } from 'lucide-react';
+import { TrendingUp, CreditCard, Target, AlertTriangle, ArrowUpRight, PiggyBank, PieChart as PieChartIcon, ShieldCheck, Plus, X, LayoutDashboard, Pencil, FileText } from 'lucide-react';
 import Card from './ui/Card';
 import { PageHeader } from './ui/PageHeader';
 import { Modal } from './ui/Modal';
 import { ChartTooltip } from './ui/ChartTooltip';
 import { useFinance } from '../context/FinanceContext';
-import { getMonthlyIncome, getMonthlyExpenses, formatMoney } from '../lib/financeMath';
-import type { Page } from './AIInsights';
+import { calculateFamilyCashFlow, getMortgageSnapshotAsOf, formatMoney } from '../lib/financeMath';
+import type { Page } from '../types';
 
 // Type for navigation callback
 interface DashboardProps {
@@ -18,30 +18,45 @@ interface DashboardProps {
 }
 
 const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
-  const { investments, income, creditCards, debts, mortgages, transactions, budgets, goals, addGoal, updateGoal, removeGoal, preferences } = useFinance();
+  const { investments, income, creditCards, debts, mortgages, recurringBills, transactions, budgets, goals, addGoal, updateGoal, removeGoal, preferences } = useFinance();
   const data = { investments, income, creditCards, debts, mortgages };
   const currency = preferences.currency;
   const [showAddGoal, setShowAddGoal] = useState(false);
   const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
   const [newGoal, setNewGoal] = useState({ name: '', target: '', current: '', color: '#3B82F6' });
 
+  // Live amortized mortgage balances as of today
+  const mortgageSnaps = data.mortgages.map((m) => ({ m, snap: getMortgageSnapshotAsOf(m) }));
+  const totalLiveMortgageBalance = mortgageSnaps.reduce((sum, x) => sum + x.snap.liveBalance, 0);
+
   // Calculations
-  const totalAssets = data.investments.reduce((sum, inv) => sum + parseFloat(inv.value || '0'), 0) +
-                     data.mortgages.reduce((sum, m) => sum + parseFloat(m.propertyValue || '0'), 0);
+  const totalAssets = data.investments.reduce((sum, inv) => sum + (parseFloat(inv.value) || 0), 0) +
+                     data.mortgages.reduce((sum, m) => sum + (parseFloat(m.propertyValue) || 0), 0);
   
-  const totalDebts = data.creditCards.reduce((sum, cc) => sum + parseFloat(cc.balance || '0'), 0) +
-                    data.debts.reduce((sum, d) => sum + parseFloat(d.balance || '0'), 0) +
-                    data.mortgages.reduce((sum, m) => sum + parseFloat(m.currentBalance || '0'), 0);
+  const totalDebts = data.creditCards.reduce((sum, cc) => sum + (parseFloat(cc.balance) || 0), 0) +
+                    data.debts.reduce((sum, d) => sum + (parseFloat(d.balance) || 0), 0) +
+                    totalLiveMortgageBalance;
 
   const netWorth = totalAssets - totalDebts;
+  const liquidSavings = data.investments.filter(i => i.type === 'savings').reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
 
-  const monthlyIncome = getMonthlyIncome(data.income);
-  const { totalMonthlyOutflow } = getMonthlyExpenses(transactions, data.mortgages, data.debts, data.creditCards, budgets);
-  const monthlySurplus = monthlyIncome - totalMonthlyOutflow;
-  const savingsRate = monthlyIncome > 0 ? (monthlySurplus / monthlyIncome) * 100 : 0;
+  const cashFlow = calculateFamilyCashFlow({
+    income: data.income,
+    mortgages: data.mortgages,
+    recurringBills,
+    transactions,
+    debts: data.debts,
+    creditCards: data.creditCards,
+    effectiveTaxRate: preferences.effectiveTaxRate,
+    useNetIncome: preferences.useNetIncome,
+    liquidSavings,
+  });
 
-  const monthlyDebtPayments = data.debts.reduce((sum, d) => sum + (parseFloat(d.minimum_payment) || 0), 0) +
-                             data.mortgages.reduce((sum, m) => sum + (parseFloat(m.monthlyPayment) || 0), 0);
+  const monthlyIncome = cashFlow.effectiveIncomeUsed;
+  const totalMonthlyOutflow = cashFlow.totalMonthlyExpenses;
+  const monthlySurplus = cashFlow.monthlyNetCashFlow;
+  const savingsRate = cashFlow.savingsRate;
+  const monthlyDebtPayments = cashFlow.debtPaymentsMonthly + cashFlow.housingMonthly;
 
   // Build 6-month cash flow series anchored to real monthly income & outflow
   const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -61,9 +76,9 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
   });
 
   const debtBreakdown = [
-    { name: 'Credit Cards', value: data.creditCards.reduce((sum, cc) => sum + parseFloat(cc.balance || '0'), 0), color: '#EF4444' },
-    { name: 'Loans', value: data.debts.reduce((sum, d) => sum + parseFloat(d.balance || '0'), 0), color: '#F59E0B' },
-    { name: 'Mortgages', value: data.mortgages.reduce((sum, m) => sum + parseFloat(m.currentBalance || '0'), 0), color: '#8B5CF6' },
+    { name: 'Credit Cards', value: data.creditCards.reduce((sum, cc) => sum + (parseFloat(cc.balance) || 0), 0), color: '#EF4444' },
+    { name: 'Loans', value: data.debts.reduce((sum, d) => sum + (parseFloat(d.balance) || 0), 0), color: '#F59E0B' },
+    { name: 'Mortgages (Live)', value: totalLiveMortgageBalance, color: '#8B5CF6' },
   ].filter(d => d.value > 0);
 
   const assetBreakdown = [
@@ -77,9 +92,8 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
   const totalCreditLimit = data.creditCards.reduce((sum, cc) => sum + (parseFloat(cc.credit_limit) || 0), 0);
   const totalCreditBalance = data.creditCards.reduce((sum, cc) => sum + (parseFloat(cc.balance) || 0), 0);
   const creditUtilization = totalCreditLimit > 0 ? (totalCreditBalance / totalCreditLimit) * 100 : 0;
-  const liquidSavings = data.investments.filter(i => i.type === 'savings').reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
-  const monthlyBudgetTotal = budgets.reduce((s, b) => s + (parseFloat(b.limit) || 0), 0) || 3000;
-  const emergencyMonths = monthlyBudgetTotal > 0 ? liquidSavings / monthlyBudgetTotal : 0;
+  const monthlyExpenseBase = totalMonthlyOutflow > 0 ? totalMonthlyOutflow : (budgets.reduce((s, b) => s + (parseFloat(b.limit) || 0), 0) || 3000);
+  const emergencyMonths = monthlyExpenseBase > 0 ? liquidSavings / monthlyExpenseBase : 0;
 
   const utilScore = creditUtilization <= 10 ? 25 : creditUtilization <= 30 ? 20 : creditUtilization <= 50 ? 12 : 5;
   const debtScore = debtRatio <= 30 ? 25 : debtRatio <= 60 ? 20 : debtRatio <= 85 ? 12 : 5;
@@ -88,15 +102,16 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
   const healthScore = utilScore + debtScore + emergencyScore + investScore;
 
   const quickStats = [
-    { label: 'Net Worth', value: formatMoney(netWorth, currency), change: `${netWorth >= 0 ? '+' : ''}Assets − Debt`, trend: netWorth >= 0 ? 'up' : 'down', color: 'blue' },
-    { label: 'Monthly Income', value: formatMoney(monthlyIncome, currency), change: `${data.income.length} sources`, trend: 'up', color: 'green' },
-    { label: 'Monthly Surplus', value: formatMoney(monthlySurplus, currency), change: `${savingsRate.toFixed(0)}% savings rate`, trend: monthlySurplus >= 0 ? 'up' : 'down', color: 'purple' },
+    { label: 'Net Worth', value: formatMoney(netWorth, currency), change: `${netWorth >= 0 ? 'Live' : 'Negative'}`, trend: netWorth >= 0 ? 'up' : 'down', color: 'blue' },
+    { label: preferences.useNetIncome ? 'Net Monthly Income' : 'Gross Monthly Income', value: formatMoney(monthlyIncome, currency), change: preferences.useNetIncome ? `After ${preferences.effectiveTaxRate}% tax` : `${data.income.length} sources`, trend: 'up', color: 'green' },
+    { label: cashFlow.isDeficit ? 'Monthly Deficit' : 'Monthly Surplus', value: formatMoney(monthlySurplus, currency), change: `${savingsRate.toFixed(0)}% rate`, trend: cashFlow.isDeficit ? 'down' : 'up', color: 'purple' },
     { label: 'Debt Ratio', value: `${debtRatio.toFixed(1)}%`, change: debtRatio < 60 ? 'Healthy' : 'Elevated', trend: 'neutral', color: 'orange' }
   ];
 
-  const highestMortgage = [...data.mortgages].sort((a, b) => parseFloat(b.interestRate) - parseFloat(a.interestRate))[0];
-  const mortgageSaveMonthly = highestMortgage && parseFloat(highestMortgage.interestRate) > 5.0
-    ? Math.round((parseFloat(highestMortgage.currentBalance) * (parseFloat(highestMortgage.interestRate) - 4.85) / 100) / 12)
+  const highestMortgageItem = [...mortgageSnaps].sort((a, b) => (parseFloat(b.m.interestRate) || 0) - (parseFloat(a.m.interestRate) || 0))[0];
+  const highestMortgage = highestMortgageItem?.m;
+  const mortgageSaveMonthly = highestMortgageItem && (parseFloat(highestMortgageItem.m.interestRate) || 0) > 5.0
+    ? Math.round((highestMortgageItem.snap.liveBalance * ((parseFloat(highestMortgageItem.m.interestRate) || 0) - 4.85) / 100) / 12)
     : 0;
 
   const recentActivity: { type: string; title: string; description: string; time: string; page: Page }[] = [
@@ -140,10 +155,43 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
     <div className="space-y-6">
       <PageHeader
         title="Financial Dashboard"
-        subtitle={`Your live financial overview — ${new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}`}
+        subtitle={`${preferences.householdName} — ${new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}`}
         icon={LayoutDashboard}
         accent="blue"
+        actions={
+          <button
+            onClick={() => onNavigate?.('summary')}
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-xl bg-slate-900 dark:bg-slate-800 text-white hover:bg-slate-800 dark:hover:bg-slate-700 transition-colors"
+          >
+            <FileText className="w-4 h-4" /> Full Family Summary
+          </button>
+        }
       />
+
+      {/* Deficit Alert Banner (Shown immediately if spending exceeds net income) */}
+      {cashFlow.isDeficit && (
+        <div className="p-4 sm:p-5 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/70 rounded-2xl flex flex-col sm:flex-row sm:items-center gap-4">
+          <div className="w-10 h-10 bg-red-600 rounded-xl flex items-center justify-center shrink-0">
+            <AlertTriangle className="w-5 h-5 text-white" />
+          </div>
+          <div className="flex-1">
+            <h4 className="font-bold text-red-900 dark:text-red-200">
+              Monthly Family Deficit: -{formatMoney(cashFlow.monthlyDeficitAmount, currency)}/mo ({formatMoney(cashFlow.annualNetCashFlow, currency)}/yr)
+            </h4>
+            <p className="text-sm text-red-700 dark:text-red-300/90 mt-0.5">
+              Your total outflows ({formatMoney(cashFlow.totalMonthlyExpenses, currency)}) exceed your{' '}
+              {preferences.useNetIncome ? 'after-tax take-home income' : 'gross income'} ({formatMoney(cashFlow.effectiveIncomeUsed, currency)}).
+              {cashFlow.deficitRunwayMonths !== null ? ` Savings runway: ~${cashFlow.deficitRunwayMonths.toFixed(1)} months.` : ''}
+            </p>
+          </div>
+          <button
+            onClick={() => onNavigate?.('summary')}
+            className="px-4 py-2 bg-red-600 text-white text-sm rounded-xl font-semibold hover:bg-red-700 transition-colors shrink-0"
+          >
+            View Family Summary
+          </button>
+        </div>
+      )}
 
       {/* Quick Stats */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -501,6 +549,13 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
         {/* Quick Actions */}
         <Card title="Quick Actions" subtitle="Jump directly into an analysis tool">
           <div className="grid grid-cols-2 gap-3">
+            <button onClick={() => onNavigate?.('summary')} className="p-4 bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 rounded-xl text-left hover:border-indigo-200 dark:hover:border-indigo-800 hover:bg-indigo-50/50 dark:hover:bg-indigo-950/30 transition-all group">
+              <div className="w-10 h-10 bg-indigo-600 rounded-xl flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
+                <FileText className="w-5 h-5 text-white" />
+              </div>
+              <h4 className="font-semibold text-sm text-slate-900 dark:text-white">Family Summary</h4>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Full report &amp; PDF export</p>
+            </button>
             <button onClick={() => onNavigate?.('mortgage')} className="p-4 bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 rounded-xl text-left hover:border-blue-200 dark:hover:border-blue-800 hover:bg-blue-50/50 dark:hover:bg-blue-950/30 transition-all group">
               <div className="w-10 h-10 bg-blue-600 rounded-xl flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
                 <TrendingUp className="w-5 h-5 text-white" />
