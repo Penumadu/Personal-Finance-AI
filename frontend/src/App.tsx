@@ -214,7 +214,7 @@ const AppContent: React.FC = () => {
         {
           id: 'debt',
           matchIds: ['debt', 'credit-card'],
-          label: 'Debt & Credit',
+          label: 'Loans & Credit',
           icon: CreditCard,
           badge: activeDebtCount > 0 ? String(activeDebtCount) : undefined,
           badgeTone: 'slate',
@@ -231,7 +231,7 @@ const AppContent: React.FC = () => {
     { id: 'income' as Page, label: 'Income & Tax Engine', icon: DollarSign },
     { id: 'budget' as Page, label: 'Budget & Recurring Bills', icon: Wallet },
     { id: 'mortgage' as Page, label: 'Mortgages & BoC Rate Simulator', icon: Building2 },
-    { id: 'debt' as Page, label: 'Debt & Credit Payoff Hub', icon: CreditCard },
+    { id: 'debt' as Page, label: 'Loans (Car, LOC, HELOC) & Credit Hub', icon: CreditCard },
     { id: 'credit-card' as Page, label: 'Credit Cards & Balance Transfer', icon: CreditCard },
     { id: 'investments' as Page, label: 'Investments & Registered Room (TFSA/RRSP/RESP)', icon: PieChart },
   ];

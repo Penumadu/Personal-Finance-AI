@@ -57,6 +57,8 @@ export interface DebtItem {
   balance: string;
   interest_rate: string;
   minimum_payment: string;
+  loan_type?: 'car' | 'loc' | 'heloc' | 'student' | 'personal' | 'other';
+  credit_limit?: string;
 }
 
 export interface MortgageItem {

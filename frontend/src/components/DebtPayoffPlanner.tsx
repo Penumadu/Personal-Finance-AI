@@ -33,7 +33,62 @@ import { useFinance, DebtItem, CreditCardItem } from '../context/FinanceContext'
 import { calculateFamilyCashFlow, formatMoney } from '../lib/financeMath';
 
 type Debt = DebtItem;
-export type DebtHubTab = 'payoff' | 'cards' | 'transfer' | 'rewards';
+export type DebtHubTab = 'payoff' | 'loans' | 'cards' | 'transfer' | 'rewards';
+
+type LoanCategory = NonNullable<DebtItem['loan_type']>;
+
+const LOAN_TYPE_META: Record<
+  LoanCategory,
+  { label: string; shortLabel: string; badgeClass: string; placeholder: string }
+> = {
+  car: {
+    label: 'Car / Auto Loan',
+    shortLabel: 'Car Loan',
+    badgeClass: 'bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300',
+    placeholder: 'e.g., Honda CR-V Auto Loan',
+  },
+  heloc: {
+    label: 'HELOC (Home Equity Line)',
+    shortLabel: 'HELOC',
+    badgeClass: 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300',
+    placeholder: 'e.g., TD Home Equity Line of Credit',
+  },
+  loc: {
+    label: 'Line of Credit (LOC)',
+    shortLabel: 'LOC',
+    badgeClass: 'bg-violet-50 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300',
+    placeholder: 'e.g., Unsecured Personal LOC',
+  },
+  student: {
+    label: 'Student Loan',
+    shortLabel: 'Student',
+    badgeClass: 'bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300',
+    placeholder: 'e.g., NSLSC Student Loan',
+  },
+  personal: {
+    label: 'Personal / Term Loan',
+    shortLabel: 'Personal',
+    badgeClass: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300',
+    placeholder: 'e.g., Renovation Term Loan',
+  },
+  other: {
+    label: 'Other Loan',
+    shortLabel: 'Other',
+    badgeClass: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
+    placeholder: 'e.g., Family or Equipment Loan',
+  },
+};
+
+function inferLoanType(debt: DebtItem): LoanCategory {
+  if (debt.loan_type && LOAN_TYPE_META[debt.loan_type]) return debt.loan_type;
+  const n = debt.name.toLowerCase();
+  if (n.includes('heloc') || n.includes('home equity')) return 'heloc';
+  if (n.includes('loc') || n.includes('line of credit')) return 'loc';
+  if (n.includes('car') || n.includes('auto') || n.includes('vehicle')) return 'car';
+  if (n.includes('student') || n.includes('osap') || n.includes('nslsc')) return 'student';
+  if (n.includes('personal')) return 'personal';
+  return 'other';
+}
 
 interface DebtPayoffPlannerProps {
   initialTab?: DebtHubTab;
@@ -186,6 +241,8 @@ const DebtPayoffPlanner: React.FC<DebtPayoffPlannerProps> = ({ initialTab = 'pay
     balance: '',
     interest_rate: '',
     minimum_payment: '',
+    loan_type: 'car',
+    credit_limit: '',
   });
 
   // Credit Card modal state
@@ -307,15 +364,27 @@ const DebtPayoffPlanner: React.FC<DebtPayoffPlannerProps> = ({ initialTab = 'pay
   const exceedsHouseholdCashFlow = enteredBudgetNum > maxAffordableDebtBudget + 1;
 
   // CRUD handlers — Loans
-  const openAddDebt = () => {
+  const openAddDebt = (loanType: LoanCategory = 'car') => {
     setEditingDebtId(null);
-    setNewDebt({ id: '', name: '', balance: '', interest_rate: '', minimum_payment: '' });
+    setNewDebt({
+      id: '',
+      name: '',
+      balance: '',
+      interest_rate: '',
+      minimum_payment: '',
+      loan_type: loanType,
+      credit_limit: '',
+    });
     setShowDebtModal(true);
   };
 
   const openEditDebt = (debt: Debt) => {
     setEditingDebtId(debt.id);
-    setNewDebt({ ...debt });
+    setNewDebt({
+      ...debt,
+      loan_type: inferLoanType(debt),
+      credit_limit: debt.credit_limit || '',
+    });
     setShowDebtModal(true);
   };
 
@@ -324,11 +393,14 @@ const DebtPayoffPlanner: React.FC<DebtPayoffPlannerProps> = ({ initialTab = 'pay
     const bal = Math.max(0, parseFloat(newDebt.balance) || 0);
     const apr = Math.max(0, parseFloat(newDebt.interest_rate) || 0);
     const minPmt = Math.max(1, parseFloat(newDebt.minimum_payment) || 50);
-    const payload = {
+    const limitNum = parseFloat(newDebt.credit_limit || '0') || 0;
+    const payload: Omit<DebtItem, 'id'> = {
       name: newDebt.name.trim(),
       balance: String(bal),
       interest_rate: String(apr),
       minimum_payment: String(minPmt),
+      loan_type: newDebt.loan_type || 'other',
+      ...(limitNum > 0 ? { credit_limit: String(limitNum) } : {}),
     };
     if (editingDebtId) {
       await updateDebtInStore(editingDebtId, payload);
@@ -443,10 +515,10 @@ const DebtPayoffPlanner: React.FC<DebtPayoffPlannerProps> = ({ initialTab = 'pay
             </button>
             <button
               type="button"
-              onClick={openAddDebt}
+              onClick={() => openAddDebt('car')}
               className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl bg-slate-900 dark:bg-indigo-600 text-white hover:opacity-95 transition-opacity shadow-sm"
             >
-              <Plus className="w-4 h-4" aria-hidden="true" /> Add Loan
+              <Plus className="w-4 h-4" aria-hidden="true" /> Add Loan / LOC
             </button>
           </>
         }
@@ -501,6 +573,7 @@ const DebtPayoffPlanner: React.FC<DebtPayoffPlannerProps> = ({ initialTab = 'pay
       <SegmentedTabs
         tabs={[
           { id: 'payoff', label: `Payoff Simulator (${combinedDebts.length})` },
+          { id: 'loans', label: `Other Loans & LOCs (${debts.length})` },
           { id: 'cards', label: `Credit Cards (${creditCards.length})` },
           { id: 'transfer', label: 'Balance Transfer' },
           { id: 'rewards', label: 'Rewards vs. Fee' },
@@ -508,6 +581,159 @@ const DebtPayoffPlanner: React.FC<DebtPayoffPlannerProps> = ({ initialTab = 'pay
         activeTab={activeTab}
         onChange={setActiveTab}
       />
+
+      {/* TAB: OTHER LOANS, CAR LOANS, LOC & HELOCs */}
+      {activeTab === 'loans' && (() => {
+        const totalCar = debts
+          .filter((d) => inferLoanType(d) === 'car')
+          .reduce((s, d) => s + (parseFloat(d.balance) || 0), 0);
+        const totalLocHeloc = debts
+          .filter((d) => {
+            const t = inferLoanType(d);
+            return t === 'loc' || t === 'heloc';
+          })
+          .reduce((s, d) => s + (parseFloat(d.balance) || 0), 0);
+        const totalStudentPersonal = debts
+          .filter((d) => {
+            const t = inferLoanType(d);
+            return t === 'student' || t === 'personal' || t === 'other';
+          })
+          .reduce((s, d) => s + (parseFloat(d.balance) || 0), 0);
+        const totalMinLoans = debts.reduce((s, d) => s + (parseFloat(d.minimum_payment) || 0), 0);
+
+        return (
+          <div className="space-y-6">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="saas-card p-4">
+                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Car / Auto Loans</p>
+                <p className="text-xl font-heading font-bold tabular-nums text-slate-900 dark:text-white mt-1">
+                  {formatMoney(totalCar, currency)}
+                </p>
+              </div>
+              <div className="saas-card p-4">
+                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">LOC &amp; HELOCs</p>
+                <p className="text-xl font-heading font-bold tabular-nums text-indigo-600 dark:text-indigo-400 mt-1">
+                  {formatMoney(totalLocHeloc, currency)}
+                </p>
+              </div>
+              <div className="saas-card p-4">
+                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Student &amp; Personal</p>
+                <p className="text-xl font-heading font-bold tabular-nums text-amber-600 dark:text-amber-400 mt-1">
+                  {formatMoney(totalStudentPersonal, currency)}
+                </p>
+              </div>
+              <div className="saas-card p-4">
+                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Total Other Loans</p>
+                <p className="text-xl font-heading font-bold tabular-nums text-rose-600 dark:text-rose-400 mt-1">
+                  {formatMoney(totalLoanDebt, currency)}
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                  {formatMoney(totalMinLoans, currency)}/mo min payments
+                </p>
+              </div>
+            </div>
+
+            <Card
+              title="All Other Loans, Lines of Credit & HELOCs"
+              subtitle="Track car loans, HELOCs, personal LOCs, student loans, and installment debts in your household totals"
+              headerAction={
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(['car', 'heloc', 'loc', 'student', 'personal'] as LoanCategory[]).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => openAddDebt(t)}
+                      className="px-2.5 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+                    >
+                      + {LOAN_TYPE_META[t].shortLabel}
+                    </button>
+                  ))}
+                </div>
+              }
+            >
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {debts.map((debt) => {
+                  const cat = inferLoanType(debt);
+                  const meta = LOAN_TYPE_META[cat];
+                  const bal = parseFloat(debt.balance) || 0;
+                  const apr = parseFloat(debt.interest_rate) || 0;
+                  const minPmt = parseFloat(debt.minimum_payment) || 0;
+                  const limit = parseFloat(debt.credit_limit || '0') || 0;
+                  const util = limit > 0 ? Math.min(100, (bal / limit) * 100) : 0;
+
+                  return (
+                    <div
+                      key={debt.id}
+                      className="p-4 rounded-2xl bg-[#F4F6F9]/80 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800 space-y-3"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <p className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                              {debt.name}
+                            </p>
+                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${meta.badgeClass}`}>
+                              {meta.shortLabel}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                            {apr.toFixed(2)}% APR · Min {formatMoney(minPmt, currency)}/mo
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => openEditDebt(debt)}
+                            className="p-1.5 text-slate-400 hover:text-indigo-600 rounded-lg"
+                            aria-label={`Edit ${debt.name}`}
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveDebt(debt.id)}
+                            className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg"
+                            aria-label={`Delete ${debt.name}`}
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex items-baseline justify-between tabular-nums">
+                        <span className="text-xl font-heading font-bold text-slate-900 dark:text-white">
+                          {formatMoney(bal, currency)}
+                        </span>
+                        {limit > 0 && (
+                          <span className="text-xs text-slate-500 dark:text-slate-400">
+                            of {formatMoney(limit, currency)} limit ({util.toFixed(0)}%)
+                          </span>
+                        )}
+                      </div>
+
+                      {limit > 0 && (
+                        <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${
+                              util > 50 ? 'bg-amber-500' : 'bg-indigo-600'
+                            }`}
+                            style={{ width: `${util}%` }}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                {debts.length === 0 && (
+                  <p className="md:col-span-2 text-sm text-slate-500 dark:text-slate-400 text-center py-8">
+                    No other loans tracked yet. Use the quick-add buttons above to add a Car Loan, HELOC, Line of Credit, or Student Loan.
+                  </p>
+                )}
+              </div>
+            </Card>
+          </div>
+        );
+      })()}
 
       {/* TAB 1: REACTIVE PAYOFF SIMULATOR */}
       {activeTab === 'payoff' && (
@@ -1272,27 +1498,60 @@ const DebtPayoffPlanner: React.FC<DebtPayoffPlannerProps> = ({ initialTab = 'pay
         <div className="space-y-4">
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              Loan Category
+            </label>
+            <select
+              value={newDebt.loan_type || 'car'}
+              onChange={(e) => setNewDebt({ ...newDebt, loan_type: e.target.value as LoanCategory })}
+              className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+            >
+              {(Object.keys(LOAN_TYPE_META) as LoanCategory[]).map((key) => (
+                <option key={key} value={key}>
+                  {LOAN_TYPE_META[key].label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
               Account Name
             </label>
             <input
               type="text"
               value={newDebt.name}
               onChange={(e) => setNewDebt({ ...newDebt, name: e.target.value })}
-              placeholder="e.g., Car Loan or Student Line"
+              placeholder={LOAN_TYPE_META[newDebt.loan_type || 'car'].placeholder}
               className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
             />
           </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-              Current Balance
-            </label>
-            <input
-              type="number"
-              min={0}
-              value={newDebt.balance}
-              onChange={(e) => setNewDebt({ ...newDebt, balance: e.target.value })}
-              className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Current Balance
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={newDebt.balance}
+                onChange={(e) => setNewDebt({ ...newDebt, balance: e.target.value })}
+                className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+              />
+            </div>
+            {(newDebt.loan_type === 'loc' || newDebt.loan_type === 'heloc') && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Credit Limit (Optional)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  placeholder="e.g., 50000"
+                  value={newDebt.credit_limit || ''}
+                  onChange={(e) => setNewDebt({ ...newDebt, credit_limit: e.target.value })}
+                  className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+                />
+              </div>
+            )}
           </div>
           <div className="grid grid-cols-2 gap-3.5">
             <div>
