@@ -896,7 +896,7 @@ const MortgageAnalyzer: React.FC = () => {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Properties List */}
-        <div className="space-y-4">
+        <div className="space-y-4 min-w-0">
           <Card title="Your Properties" subtitle="Balances auto-deducted monthly">
             <div className="space-y-3">
               {properties.map((property) => {
@@ -1012,7 +1012,7 @@ const MortgageAnalyzer: React.FC = () => {
         </div>
 
         {/* Main Content */}
-        <div className="lg:col-span-2 space-y-4">
+        <div className="lg:col-span-2 min-w-0 space-y-4">
           {activeTab === 'overview' && selectedProperty && selectedSnapshot && (
             <>
               {/* Live Month-on-Month Mortgage Status & Point-in-Time Scrubber */}
@@ -1426,18 +1426,18 @@ const MortgageAnalyzer: React.FC = () => {
                 </div>
               }
             >
-              <div className="overflow-x-auto max-h-[520px] overflow-y-auto">
-                <table className="w-full text-left border-collapse text-xs sm:text-sm">
+              <div className="w-full overflow-x-auto max-h-[560px] overflow-y-auto rounded-xl border border-slate-100 dark:border-slate-800">
+                <table className="w-full min-w-[680px] text-left border-collapse text-xs sm:text-sm">
                   <thead className="sticky top-0 bg-slate-50 dark:bg-slate-800 z-10">
                     <tr className="border-b border-slate-200 dark:border-slate-700">
-                      <th className="py-2.5 px-3 font-semibold text-slate-600 dark:text-slate-300">Month</th>
-                      <th className="py-2.5 px-3 font-semibold text-slate-600 dark:text-slate-300 text-right">Rate</th>
-                      <th className="py-2.5 px-3 font-semibold text-slate-600 dark:text-slate-300 text-right">Opening</th>
-                      <th className="py-2.5 px-3 font-semibold text-slate-600 dark:text-slate-300 text-right">Payment</th>
-                      <th className="py-2.5 px-3 font-semibold text-emerald-600 dark:text-emerald-400 text-right">Principal</th>
-                      <th className="py-2.5 px-3 font-semibold text-red-600 dark:text-red-400 text-right">Interest</th>
-                      <th className="py-2.5 px-3 font-semibold text-slate-600 dark:text-slate-300 text-right">Ending Bal.</th>
-                      <th className="py-2.5 px-3 font-semibold text-blue-600 dark:text-blue-400 text-right">Equity</th>
+                      <th className="py-2.5 px-2.5 font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap">Month</th>
+                      <th className="py-2.5 px-2.5 font-semibold text-slate-600 dark:text-slate-300 text-right whitespace-nowrap">Rate</th>
+                      <th className="py-2.5 px-2.5 font-semibold text-slate-600 dark:text-slate-300 text-right whitespace-nowrap">Opening</th>
+                      <th className="py-2.5 px-2.5 font-semibold text-slate-600 dark:text-slate-300 text-right whitespace-nowrap">Payment</th>
+                      <th className="py-2.5 px-2.5 font-semibold text-emerald-600 dark:text-emerald-400 text-right whitespace-nowrap">Principal</th>
+                      <th className="py-2.5 px-2.5 font-semibold text-red-600 dark:text-red-400 text-right whitespace-nowrap">Interest</th>
+                      <th className="py-2.5 px-2.5 font-semibold text-slate-600 dark:text-slate-300 text-right whitespace-nowrap">Ending Bal.</th>
+                      <th className="py-2.5 px-2.5 font-semibold text-blue-600 dark:text-blue-400 text-right whitespace-nowrap">Equity</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800 tabular-nums">
@@ -1452,7 +1452,7 @@ const MortgageAnalyzer: React.FC = () => {
                               : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
                           }
                         >
-                          <td className="py-2 px-3 whitespace-nowrap text-slate-800 dark:text-slate-200">
+                          <td className="py-2 px-2.5 whitespace-nowrap text-slate-800 dark:text-slate-200">
                             {row.label}
                             {isCurrent && (
                               <span className="ml-1.5 text-[10px] px-1.5 py-0.5 rounded bg-blue-600 text-white uppercase font-bold">
@@ -1460,13 +1460,13 @@ const MortgageAnalyzer: React.FC = () => {
                               </span>
                             )}
                           </td>
-                          <td className="py-2 px-3 text-right text-slate-600 dark:text-slate-300">{row.effectiveRate.toFixed(2)}%</td>
-                          <td className="py-2 px-3 text-right text-slate-600 dark:text-slate-400">{formatMoney(row.openingBalance, currency)}</td>
-                          <td className="py-2 px-3 text-right text-slate-900 dark:text-white">{formatMoney(row.payment, currency, 2)}</td>
-                          <td className="py-2 px-3 text-right text-emerald-700 dark:text-emerald-400">{formatMoney(row.principalPaid, currency, 2)}</td>
-                          <td className="py-2 px-3 text-right text-red-600 dark:text-red-400">{formatMoney(row.interestPaid, currency, 2)}</td>
-                          <td className="py-2 px-3 text-right font-semibold text-slate-900 dark:text-white">{formatMoney(row.closingBalance, currency)}</td>
-                          <td className="py-2 px-3 text-right text-blue-700 dark:text-blue-400">{formatMoney(row.equity, currency)}</td>
+                          <td className="py-2 px-2.5 whitespace-nowrap text-right text-slate-600 dark:text-slate-300">{row.effectiveRate.toFixed(2)}%</td>
+                          <td className="py-2 px-2.5 whitespace-nowrap text-right text-slate-600 dark:text-slate-400">{formatMoney(row.openingBalance, currency)}</td>
+                          <td className="py-2 px-2.5 whitespace-nowrap text-right text-slate-900 dark:text-white">{formatMoney(row.payment, currency, 2)}</td>
+                          <td className="py-2 px-2.5 whitespace-nowrap text-right text-emerald-700 dark:text-emerald-400">{formatMoney(row.principalPaid, currency, 2)}</td>
+                          <td className="py-2 px-2.5 whitespace-nowrap text-right text-red-600 dark:text-red-400">{formatMoney(row.interestPaid, currency, 2)}</td>
+                          <td className="py-2 px-2.5 whitespace-nowrap text-right font-semibold text-slate-900 dark:text-white">{formatMoney(row.closingBalance, currency)}</td>
+                          <td className="py-2 px-2.5 whitespace-nowrap text-right text-blue-700 dark:text-blue-400">{formatMoney(row.equity, currency)}</td>
                         </tr>
                       );
                     })}
