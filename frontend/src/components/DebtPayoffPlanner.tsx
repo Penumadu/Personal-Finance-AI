@@ -3,6 +3,8 @@ import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
 import { Target, DollarSign, TrendingUp, Calendar, Plus, Trophy, X } from 'lucide-react';
 import Card from './ui/Card';
 import { PageHeader } from './ui/PageHeader';
+import { Modal } from './ui/Modal';
+import { ChartTooltip } from './ui/ChartTooltip';
 import { useFinance, DebtItem } from '../context/FinanceContext';
 
 type Debt = DebtItem;
@@ -232,7 +234,7 @@ const DebtPayoffPlanner: React.FC = () => {
                       <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
                       <XAxis dataKey="month" stroke="#6B7280" fontSize={10} />
                       <YAxis stroke="#6B7280" fontSize={10} tickFormatter={(v) => `$${v/1000}k`} />
-                      <Tooltip formatter={(value: number) => `$${value.toLocaleString()}`} />
+                      <Tooltip content={<ChartTooltip />} />
                       <Area type="monotone" dataKey="total" stroke="#3B82F6" fill="#3B82F620" strokeWidth={2} name="Remaining Debt" />
                     </AreaChart>
                   </ResponsiveContainer>
@@ -276,25 +278,27 @@ const DebtPayoffPlanner: React.FC = () => {
         </div>
       </div>
 
-      {showAddModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-xl p-6 w-full max-w-md">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-semibold">Add New Debt</h3>
-              <button onClick={() => setShowAddModal(false)} className="text-gray-400 hover:text-gray-600 text-xl">×</button>
-            </div>
-            <div className="space-y-4">
-              <div><label className="block text-sm font-medium text-gray-700 mb-1">Debt Name</label><input type="text" value={newDebt.name} onChange={e => setNewDebt({ ...newDebt, name: e.target.value })} className="w-full px-4 py-2 border border-gray-300 rounded-lg" placeholder="e.g., Credit Card" /></div>
-              <div><label className="block text-sm font-medium text-gray-700 mb-1">Balance</label><input type="number" value={newDebt.balance} onChange={e => setNewDebt({ ...newDebt, balance: e.target.value })} className="w-full px-4 py-2 border border-gray-300 rounded-lg" /></div>
-              <div className="grid grid-cols-2 gap-4">
-                <div><label className="block text-sm font-medium text-gray-700 mb-1">APR %</label><input type="number" step="0.01" value={newDebt.interest_rate} onChange={e => setNewDebt({ ...newDebt, interest_rate: e.target.value })} className="w-full px-4 py-2 border border-gray-300 rounded-lg" /></div>
-                <div><label className="block text-sm font-medium text-gray-700 mb-1">Min Payment</label><input type="number" value={newDebt.minimum_payment} onChange={e => setNewDebt({ ...newDebt, minimum_payment: e.target.value })} className="w-full px-4 py-2 border border-gray-300 rounded-lg" /></div>
-              </div>
-              <button onClick={addDebt} className="w-full py-3 bg-blue-600 text-white rounded-lg font-medium hover:bg-blue-700">Add Debt</button>
-            </div>
+      <Modal
+        isOpen={showAddModal}
+        onClose={() => setShowAddModal(false)}
+        title="Add New Debt"
+        subtitle="Include loans or credit lines in your payoff simulation"
+        footer={
+          <>
+            <button onClick={() => setShowAddModal(false)} className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl">Cancel</button>
+            <button onClick={addDebt} className="px-5 py-2 bg-blue-600 text-white text-sm font-semibold rounded-xl hover:bg-blue-700">Add Debt</button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <div><label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Debt Name</label><input type="text" value={newDebt.name} onChange={e => setNewDebt({ ...newDebt, name: e.target.value })} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none" placeholder="e.g., Student Loan" /></div>
+          <div><label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Balance</label><input type="number" value={newDebt.balance} onChange={e => setNewDebt({ ...newDebt, balance: e.target.value })} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none" /></div>
+          <div className="grid grid-cols-2 gap-4">
+            <div><label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">APR %</label><input type="number" step="0.01" value={newDebt.interest_rate} onChange={e => setNewDebt({ ...newDebt, interest_rate: e.target.value })} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none" /></div>
+            <div><label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Min Payment</label><input type="number" value={newDebt.minimum_payment} onChange={e => setNewDebt({ ...newDebt, minimum_payment: e.target.value })} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none" /></div>
           </div>
         </div>
-      )}
+      </Modal>
     </div>
   );
 };

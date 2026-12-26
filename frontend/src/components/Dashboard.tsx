@@ -6,6 +6,8 @@ import {
 import { TrendingUp, CreditCard, Target, AlertTriangle, ArrowUpRight, PiggyBank, PieChart as PieChartIcon, ShieldCheck, Plus, X, LayoutDashboard } from 'lucide-react';
 import Card from './ui/Card';
 import { PageHeader } from './ui/PageHeader';
+import { Modal } from './ui/Modal';
+import { ChartTooltip } from './ui/ChartTooltip';
 import { useFinance } from '../context/FinanceContext';
 import { getMonthlyIncome, getMonthlyExpenses, formatMoney } from '../lib/financeMath';
 import type { Page } from './AIInsights';
@@ -172,7 +174,7 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
                 <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
                 <XAxis dataKey="month" stroke="#6B7280" fontSize={12} />
                 <YAxis stroke="#6B7280" fontSize={12} tickFormatter={(v) => `$${v/1000}k`} />
-                <Tooltip formatter={(value: number) => `$${value.toLocaleString()}`} />
+                <Tooltip content={<ChartTooltip formatter={(v) => formatMoney(v, currency)} />} />
                 <Legend />
                 <Line type="monotone" dataKey="income" stroke="#3B82F6" strokeWidth={2} dot={{ fill: '#3B82F6' }} name="Income" />
                 <Line type="monotone" dataKey="expenses" stroke="#EF4444" strokeWidth={2} dot={{ fill: '#EF4444' }} name="Expenses" />
@@ -183,27 +185,39 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
         </Card>
 
         {/* Net Worth Card */}
-        <Card title="Net Worth">
+        <Card title="Net Worth" subtitle="Assets minus total liabilities">
           <div className="space-y-4">
-            <div className="flex items-center justify-center p-6 bg-gradient-to-br from-green-50 to-green-100 rounded-xl">
-              <div className="text-center">
-                <p className="text-sm text-green-600 font-medium">Total Net Worth</p>
-                <p className="text-3xl font-bold text-green-900 mt-1">
-                  ${netWorth.toLocaleString(undefined, { maximumFractionDigits: 0 })}
-                </p>
-              </div>
+            <div className="p-5 rounded-xl bg-gradient-to-br from-slate-900 to-slate-800 dark:from-slate-800 dark:to-slate-950 text-white shadow-inner">
+              <p className="text-xs text-slate-300 font-medium uppercase tracking-wider">Total Net Worth</p>
+              <p className="text-3xl font-heading font-bold tabular-nums mt-1">
+                {formatMoney(netWorth, currency)}
+              </p>
+              {totalAssets + totalDebts > 0 && (
+                <div className="mt-4 space-y-1.5">
+                  <div className="w-full h-2 rounded-full bg-red-500/40 overflow-hidden">
+                    <div
+                      className="h-2 bg-emerald-400 rounded-full transition-all duration-500"
+                      style={{ width: `${Math.min(100, (totalAssets / (totalAssets + totalDebts)) * 100)}%` }}
+                    />
+                  </div>
+                  <div className="flex justify-between text-[11px] text-slate-300">
+                    <span>Assets {((totalAssets / (totalAssets + totalDebts)) * 100).toFixed(0)}%</span>
+                    <span>Debt {((totalDebts / (totalAssets + totalDebts)) * 100).toFixed(0)}%</span>
+                  </div>
+                </div>
+              )}
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <div className="p-3 bg-blue-50 rounded-lg text-center">
-                <p className="text-xs text-blue-600">Assets</p>
-                <p className="text-lg font-bold text-blue-900">
-                  ${(totalAssets/1000).toFixed(0)}K
+              <div className="p-3 bg-blue-50 dark:bg-blue-950/40 border border-blue-100 dark:border-blue-900/50 rounded-xl">
+                <p className="text-xs text-blue-600 dark:text-blue-400 font-medium">Total Assets</p>
+                <p className="text-lg font-bold tabular-nums text-blue-900 dark:text-blue-200 mt-0.5">
+                  {formatMoney(totalAssets, currency)}
                 </p>
               </div>
-              <div className="p-3 bg-red-50 rounded-lg text-center">
-                <p className="text-xs text-red-600">Debts</p>
-                <p className="text-lg font-bold text-red-900">
-                  ${(totalDebts/1000).toFixed(0)}K
+              <div className="p-3 bg-red-50 dark:bg-red-950/40 border border-red-100 dark:border-red-900/50 rounded-xl">
+                <p className="text-xs text-red-600 dark:text-red-400 font-medium">Total Debts</p>
+                <p className="text-lg font-bold tabular-nums text-red-900 dark:text-red-200 mt-0.5">
+                  {formatMoney(totalDebts, currency)}
                 </p>
               </div>
             </div>
@@ -223,7 +237,7 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
                     <Cell key={`cell-${index}`} fill={entry.color} />
                   ))}
                 </Pie>
-                <Tooltip formatter={(value: number) => `$${value.toLocaleString()}`} />
+                <Tooltip content={<ChartTooltip formatter={(v) => formatMoney(v, currency)} />} />
               </PieChart>
             </ResponsiveContainer>
           </div>
@@ -246,7 +260,7 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
                 <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
                 <XAxis type="number" stroke="#6B7280" fontSize={12} tickFormatter={(v) => `$${v/1000}k`} />
                 <YAxis dataKey="name" type="category" stroke="#6B7280" fontSize={12} width={80} />
-                <Tooltip formatter={(value: number) => `$${value.toLocaleString()}`} />
+                <Tooltip content={<ChartTooltip formatter={(v) => formatMoney(v, currency)} />} />
                 <Bar dataKey="value" radius={[0, 4, 4, 0]}>
                   {debtBreakdown.map((entry, index) => (
                     <Cell key={`cell-${index}`} fill={entry.color} />
@@ -285,14 +299,14 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
                 />
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-2xl font-bold text-gray-900">{healthScore}</span>
-                <span className="text-[10px] font-semibold text-gray-500 uppercase">/ 100</span>
+                <span className="text-2xl font-bold tabular-nums text-slate-900 dark:text-white">{healthScore}</span>
+                <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase">/ 100</span>
               </div>
             </div>
             <div className="flex-1 space-y-1.5 text-xs">
-              <div className="flex justify-between"><span className="text-gray-500">Credit Utilization</span><span className="font-semibold">{creditUtilization.toFixed(0)}%</span></div>
-              <div className="flex justify-between"><span className="text-gray-500">Debt-to-Asset</span><span className="font-semibold">{debtRatio.toFixed(0)}%</span></div>
-              <div className="flex justify-between"><span className="text-gray-500">Emergency Fund</span><span className="font-semibold">{emergencyMonths.toFixed(1)} mo</span></div>
+              <div className="flex justify-between"><span className="text-slate-500 dark:text-slate-400">Credit Utilization</span><span className="font-semibold tabular-nums text-slate-900 dark:text-white">{creditUtilization.toFixed(0)}%</span></div>
+              <div className="flex justify-between"><span className="text-slate-500 dark:text-slate-400">Debt-to-Asset</span><span className="font-semibold tabular-nums text-slate-900 dark:text-white">{debtRatio.toFixed(0)}%</span></div>
+              <div className="flex justify-between"><span className="text-slate-500 dark:text-slate-400">Emergency Fund</span><span className="font-semibold tabular-nums text-slate-900 dark:text-white">{emergencyMonths.toFixed(1)} mo</span></div>
               <div className="flex items-center gap-1 pt-1 text-emerald-600 font-semibold">
                 <ShieldCheck className="w-4 h-4" />
                 {healthScore >= 80 ? 'Excellent Standing' : healthScore >= 60 ? 'Good Progress' : 'Needs Attention'}
@@ -353,69 +367,74 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
         </Card>
       </div>
 
-      {showAddGoal && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 w-full max-w-md shadow-2xl border border-slate-200 dark:border-slate-800">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold">Add Financial Goal</h3>
-              <button onClick={() => setShowAddGoal(false)} className="text-gray-400 hover:text-gray-600">
-                <X className="w-5 h-5" />
-              </button>
+      <Modal
+        isOpen={showAddGoal}
+        onClose={() => setShowAddGoal(false)}
+        title="Add Financial Goal"
+        subtitle="Track progress toward a custom savings or investment target"
+        footer={
+          <>
+            <button
+              onClick={() => setShowAddGoal(false)}
+              className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={async () => {
+                if (!newGoal.name || !newGoal.target) return;
+                await addGoal({
+                  name: newGoal.name,
+                  target: newGoal.target,
+                  current: newGoal.current || '0',
+                  color: newGoal.color,
+                  linkedType: 'custom',
+                });
+                setNewGoal({ name: '', target: '', current: '', color: '#3B82F6' });
+                setShowAddGoal(false);
+              }}
+              className="px-5 py-2 bg-blue-600 text-white text-sm font-semibold rounded-xl hover:bg-blue-700 transition-colors"
+            >
+              Save Goal
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">Goal Name</label>
+            <input
+              type="text"
+              placeholder="e.g., House Down Payment"
+              value={newGoal.name}
+              onChange={(e) => setNewGoal({ ...newGoal, name: e.target.value })}
+              className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none focus:ring-2 focus:ring-blue-500/20"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">Current Saved</label>
+              <input
+                type="number"
+                placeholder="5000"
+                value={newGoal.current}
+                onChange={(e) => setNewGoal({ ...newGoal, current: e.target.value })}
+                className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none focus:ring-2 focus:ring-blue-500/20"
+              />
             </div>
-            <div className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-slate-300 mb-1">Goal Name</label>
-                <input
-                  type="text"
-                  placeholder="e.g., House Down Payment"
-                  value={newGoal.name}
-                  onChange={(e) => setNewGoal({ ...newGoal, name: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-lg"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-slate-300 mb-1">Current Saved</label>
-                  <input
-                    type="number"
-                    placeholder="5000"
-                    value={newGoal.current}
-                    onChange={(e) => setNewGoal({ ...newGoal, current: e.target.value })}
-                    className="w-full px-3 py-2 border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-lg"
-                  />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-slate-300 mb-1">Target Amount</label>
-                  <input
-                    type="number"
-                    placeholder="50000"
-                    value={newGoal.target}
-                    onChange={(e) => setNewGoal({ ...newGoal, target: e.target.value })}
-                    className="w-full px-3 py-2 border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-lg"
-                  />
-                </div>
-              </div>
-              <button
-                onClick={async () => {
-                  if (!newGoal.name || !newGoal.target) return;
-                  await addGoal({
-                    name: newGoal.name,
-                    target: newGoal.target,
-                    current: newGoal.current || '0',
-                    color: newGoal.color,
-                    linkedType: 'custom',
-                  });
-                  setNewGoal({ name: '', target: '', current: '', color: '#3B82F6' });
-                  setShowAddGoal(false);
-                }}
-                className="w-full py-2.5 bg-blue-600 text-white rounded-xl font-semibold hover:bg-blue-700 transition-colors"
-              >
-                Save Goal
-              </button>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1.5">Target Amount</label>
+              <input
+                type="number"
+                placeholder="50000"
+                value={newGoal.target}
+                onChange={(e) => setNewGoal({ ...newGoal, target: e.target.value })}
+                className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none focus:ring-2 focus:ring-blue-500/20"
+              />
             </div>
           </div>
         </div>
-      )}
+      </Modal>
 
       {/* Bottom Row */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -426,28 +445,28 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
               <div
                 key={index}
                 onClick={() => onNavigate?.(activity.page)}
-                className="p-4 bg-gray-50 rounded-lg hover:bg-gray-100 transition-colors cursor-pointer"
+                className="p-4 bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer group"
               >
                 <div className="flex items-start gap-3">
-                  <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${
-                    activity.type === 'mortgage' ? 'bg-blue-100 text-blue-600' :
-                    activity.type === 'credit' ? 'bg-purple-100 text-purple-600' :
-                    activity.type === 'debt' ? 'bg-green-100 text-green-600' :
-                    'bg-orange-100 text-orange-600'
+                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                    activity.type === 'mortgage' ? 'bg-blue-100 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400' :
+                    activity.type === 'credit' ? 'bg-purple-100 text-purple-600 dark:bg-purple-950/60 dark:text-purple-400' :
+                    activity.type === 'debt' ? 'bg-emerald-100 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400' :
+                    'bg-amber-100 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400'
                   }`}>
                     {activity.type === 'mortgage' && <TrendingUp className="w-5 h-5" />}
                     {activity.type === 'credit' && <CreditCard className="w-5 h-5" />}
                     {activity.type === 'debt' && <Target className="w-5 h-5" />}
                     {activity.type === 'savings' && <PiggyBank className="w-5 h-5" />}
                   </div>
-                  <div className="flex-1">
-                    <div className="flex items-center justify-between">
-                      <h4 className="font-semibold">{activity.title}</h4>
-                      <span className="text-xs text-gray-500">{activity.time}</span>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="font-semibold text-sm text-slate-900 dark:text-white">{activity.title}</h4>
+                      <span className="text-[11px] font-medium text-slate-400">{activity.time}</span>
                     </div>
-                    <p className="text-sm text-gray-600 mt-1">{activity.description}</p>
+                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1">{activity.description}</p>
                   </div>
-                  <ArrowUpRight className="w-4 h-4 text-gray-400" />
+                  <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-blue-600 transition-colors shrink-0" />
                 </div>
               </div>
             ))}
@@ -455,35 +474,35 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
         </Card>
 
         {/* Quick Actions */}
-        <Card title="Quick Actions">
+        <Card title="Quick Actions" subtitle="Jump directly into an analysis tool">
           <div className="grid grid-cols-2 gap-3">
-            <button onClick={() => onNavigate?.('mortgage')} className="p-4 bg-blue-50 rounded-lg text-left hover:bg-blue-100 transition-colors group">
-              <div className="w-10 h-10 bg-blue-500 rounded-lg flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
+            <button onClick={() => onNavigate?.('mortgage')} className="p-4 bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 rounded-xl text-left hover:border-blue-200 dark:hover:border-blue-800 hover:bg-blue-50/50 dark:hover:bg-blue-950/30 transition-all group">
+              <div className="w-10 h-10 bg-blue-600 rounded-xl flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
                 <TrendingUp className="w-5 h-5 text-white" />
               </div>
-              <h4 className="font-semibold">Analyze Mortgage</h4>
-              <p className="text-xs text-gray-500 mt-1">Check refinance options</p>
+              <h4 className="font-semibold text-sm text-slate-900 dark:text-white">Analyze Mortgage</h4>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Check refinance options</p>
             </button>
-            <button onClick={() => onNavigate?.('credit-card')} className="p-4 bg-purple-50 rounded-lg text-left hover:bg-purple-100 transition-colors group">
-              <div className="w-10 h-10 bg-purple-500 rounded-lg flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
+            <button onClick={() => onNavigate?.('credit-card')} className="p-4 bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 rounded-xl text-left hover:border-purple-200 dark:hover:border-purple-800 hover:bg-purple-50/50 dark:hover:bg-purple-950/30 transition-all group">
+              <div className="w-10 h-10 bg-purple-600 rounded-xl flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
                 <CreditCard className="w-5 h-5 text-white" />
               </div>
-              <h4 className="font-semibold">Optimize Cards</h4>
-              <p className="text-xs text-gray-500 mt-1">Reduce credit card debt</p>
+              <h4 className="font-semibold text-sm text-slate-900 dark:text-white">Optimize Cards</h4>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Reduce credit card debt</p>
             </button>
-            <button onClick={() => onNavigate?.('debt')} className="p-4 bg-green-50 rounded-lg text-left hover:bg-green-100 transition-colors group">
-              <div className="w-10 h-10 bg-green-500 rounded-lg flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
+            <button onClick={() => onNavigate?.('debt')} className="p-4 bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 rounded-xl text-left hover:border-emerald-200 dark:hover:border-emerald-800 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/30 transition-all group">
+              <div className="w-10 h-10 bg-emerald-600 rounded-xl flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
                 <Target className="w-5 h-5 text-white" />
               </div>
-              <h4 className="font-semibold">Debt Payoff Plan</h4>
-              <p className="text-xs text-gray-500 mt-1">Create payoff strategy</p>
+              <h4 className="font-semibold text-sm text-slate-900 dark:text-white">Debt Payoff Plan</h4>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Create payoff strategy</p>
             </button>
-            <button onClick={() => onNavigate?.('investments')} className="p-4 bg-orange-50 rounded-lg text-left hover:bg-orange-100 transition-colors group">
-              <div className="w-10 h-10 bg-orange-500 rounded-lg flex items-center justify-center mb-3 group-hover:scale-110 transition-transform">
+            <button onClick={() => onNavigate?.('investments')} className="p-4 bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 rounded-xl text-left hover:border-amber-200 dark:hover:border-amber-800 hover:bg-amber-50/50 dark:hover:bg-amber-950/30 transition-all group">
+              <div className="w-10 h-10 bg-amber-500 rounded-xl flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
                 <PieChartIcon className="w-5 h-5 text-white" />
               </div>
-              <h4 className="font-semibold">Track Investments</h4>
-              <p className="text-xs text-gray-500 mt-1">Manage your portfolio</p>
+              <h4 className="font-semibold text-sm text-slate-900 dark:text-white">Track Investments</h4>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Manage your portfolio</p>
             </button>
           </div>
         </Card>
@@ -491,19 +510,19 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
 
       {/* Alert Banner */}
       {mortgageSaveMonthly > 0 && (
-        <div className="p-4 bg-yellow-50 border border-yellow-200 rounded-lg flex flex-col sm:flex-row sm:items-center gap-4">
-          <div className="w-10 h-10 bg-yellow-500 rounded-full flex items-center justify-center shrink-0">
+        <div className="p-4 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 rounded-2xl flex flex-col sm:flex-row sm:items-center gap-4">
+          <div className="w-10 h-10 bg-amber-500 rounded-xl flex items-center justify-center shrink-0">
             <AlertTriangle className="w-5 h-5 text-white" />
           </div>
           <div className="flex-1">
-            <h4 className="font-semibold text-yellow-900">Opportunity: Lower Your Mortgage Rate</h4>
-            <p className="text-sm text-yellow-700">
+            <h4 className="font-semibold text-amber-900 dark:text-amber-200">Opportunity: Lower Your Mortgage Rate</h4>
+            <p className="text-sm text-amber-700 dark:text-amber-300/90">
               Market rates (~4.85%) are lower than your {highestMortgage.name} rate ({highestMortgage.interestRate}%). You could save ~${mortgageSaveMonthly.toLocaleString()}/month by refinancing.
             </p>
           </div>
           <button
             onClick={() => onNavigate?.('mortgage')}
-            className="px-4 py-2 bg-yellow-600 text-white rounded-lg font-medium hover:bg-yellow-700 transition-colors shrink-0"
+            className="px-4 py-2 bg-amber-600 text-white text-sm rounded-xl font-semibold hover:bg-amber-700 transition-colors shrink-0"
           >
             Analyze Options
           </button>

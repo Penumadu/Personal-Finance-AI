@@ -3,6 +3,8 @@ import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
 import { CreditCard, ArrowUpRight, Zap, Target, Plus, X } from 'lucide-react';
 import Card from './ui/Card';
 import { PageHeader, SegmentedTabs } from './ui/PageHeader';
+import { Modal } from './ui/Modal';
+import { ChartTooltip } from './ui/ChartTooltip';
 import { useFinance } from '../context/FinanceContext';
 
 interface CardData {
@@ -163,37 +165,39 @@ const CreditCardOptimizer: React.FC = () => {
             </div>
           </Card>
 
-          {showAddCard && (
-            <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-[100] p-4">
-              <div className="bg-white rounded-2xl p-6 w-full max-w-md shadow-2xl">
-                <div className="flex items-center justify-between mb-6">
-                  <h3 className="text-xl font-bold">Add Credit Card</h3>
-                  <button onClick={() => setShowAddCard(false)} className="text-gray-400 hover:text-gray-600"><X className="w-6 h-6" /></button>
+          <Modal
+            isOpen={showAddCard}
+            onClose={() => setShowAddCard(false)}
+            title="Add Credit Card"
+            subtitle="Track balance, APR, and utilization"
+            footer={
+              <>
+                <button onClick={() => setShowAddCard(false)} className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl">Cancel</button>
+                <button onClick={handleAddCard} className="px-5 py-2 bg-blue-600 text-white text-sm font-semibold rounded-xl hover:bg-blue-700">Save Card</button>
+              </>
+            }
+          >
+            <div className="space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Card Name</label>
+                <input type="text" placeholder="e.g. TD Cash Back" value={newCard.card_name} onChange={e => setNewCard({...newCard, card_name: e.target.value})} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none" />
+              </div>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Balance ($)</label>
+                  <input type="number" value={newCard.balance} onChange={e => setNewCard({...newCard, balance: e.target.value})} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none" />
                 </div>
-                <div className="space-y-4">
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Card Name</label>
-                    <input type="text" placeholder="e.g. TD Cash Back" value={newCard.card_name} onChange={e => setNewCard({...newCard, card_name: e.target.value})} className="w-full px-4 py-2 border rounded-lg" />
-                  </div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">Balance ($)</label>
-                      <input type="number" value={newCard.balance} onChange={e => setNewCard({...newCard, balance: e.target.value})} className="w-full px-4 py-2 border rounded-lg" />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-1">APR (%)</label>
-                      <input type="number" step="0.01" value={newCard.apr} onChange={e => setNewCard({...newCard, apr: e.target.value})} className="w-full px-4 py-2 border rounded-lg" />
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Credit Limit ($)</label>
-                    <input type="number" value={newCard.credit_limit} onChange={e => setNewCard({...newCard, credit_limit: e.target.value})} className="w-full px-4 py-2 border rounded-lg" />
-                  </div>
-                  <button onClick={handleAddCard} className="w-full py-3 bg-blue-600 text-white rounded-xl font-semibold shadow-lg shadow-blue-500/20">Save Card</button>
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">APR (%)</label>
+                  <input type="number" step="0.01" value={newCard.apr} onChange={e => setNewCard({...newCard, apr: e.target.value})} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none" />
                 </div>
               </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Credit Limit ($)</label>
+                <input type="number" value={newCard.credit_limit} onChange={e => setNewCard({...newCard, credit_limit: e.target.value})} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none" />
+              </div>
             </div>
-          )}
+          </Modal>
 
           <div className="space-y-4">
             <Card title="Summary">
@@ -210,7 +214,7 @@ const CreditCardOptimizer: React.FC = () => {
                     <Pie data={getCardsPieData()} cx="50%" cy="50%" innerRadius={30} outerRadius={60} dataKey="value">
                       {getCardsPieData().map((_, index) => <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />)}
                     </Pie>
-                    <Tooltip formatter={(value: number) => `$${value}`} />
+                    <Tooltip content={<ChartTooltip />} />
                   </PieChart>
                 </ResponsiveContainer>
               </div>

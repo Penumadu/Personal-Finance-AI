@@ -3,6 +3,8 @@ import { PieChart, Pie, Cell, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, 
 import { TrendingUp, DollarSign, Plus, Trash2, Building2, Briefcase, Wallet, PiggyBank, Target, PieChart as PieChartIcon, ArrowUpRight, ArrowDownRight, Shield, Calendar } from 'lucide-react';
 import Card from './ui/Card';
 import { PageHeader, SegmentedTabs } from './ui/PageHeader';
+import { Modal } from './ui/Modal';
+import { ChartTooltip } from './ui/ChartTooltip';
 import { useFinance, InvestmentItem } from '../context/FinanceContext';
 
 type Investment = InvestmentItem;
@@ -277,7 +279,7 @@ const InvestmentsTracker: React.FC = () => {
                       <Cell key={`cell-${index}`} fill={entry.color} />
                     ))}
                   </Pie>
-                  <Tooltip formatter={(value) => `$${Number(value).toLocaleString()}`} />
+                  <Tooltip content={<ChartTooltip />} />
                 </PieChart>
               </ResponsiveContainer>
             </div>
@@ -302,7 +304,7 @@ const InvestmentsTracker: React.FC = () => {
                       <Cell key={`cell-${index}`} fill={entry.color} />
                     ))}
                   </Pie>
-                  <Tooltip formatter={(value) => `$${Number(value).toLocaleString()}`} />
+                  <Tooltip content={<ChartTooltip />} />
                 </PieChart>
               </ResponsiveContainer>
             </div>
@@ -428,7 +430,7 @@ const InvestmentsTracker: React.FC = () => {
                     <CartesianGrid strokeDasharray="3 3" />
                     <XAxis dataKey="year" fontSize={11} />
                     <YAxis fontSize={11} tickFormatter={(v) => `$${Math.round(v / 1000)}k`} />
-                    <Tooltip formatter={(value) => `$${Number(value).toLocaleString()}`} />
+                    <Tooltip content={<ChartTooltip />} />
                     <Area type="monotone" dataKey="total" stroke="#10B981" fill="#10B98130" strokeWidth={2} name="Projected Portfolio" />
                     <Area type="monotone" dataKey="contributed" stroke="#3B82F6" fill="#3B82F620" strokeWidth={2} name="Principal Contributed" />
                   </AreaChart>
@@ -467,68 +469,71 @@ const InvestmentsTracker: React.FC = () => {
       </Card>
 
       {/* Add Investment Modal */}
-      {showAddModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-white rounded-xl p-6 w-full max-w-lg max-h-[90vh] overflow-y-auto">
-            <h3 className="text-xl font-bold mb-4">Add New Investment</h3>
-            <div className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Investment Name</label>
-                <input type="text" value={newInvestment.name} onChange={(e) => setNewInvestment({...newInvestment, name: e.target.value})} className="w-full px-4 py-2 border border-gray-300 rounded-lg" placeholder="e.g., TFSA High Interest Savings" />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Account Type</label>
-                  <select value={newInvestment.type} onChange={(e) => setNewInvestment({...newInvestment, type: e.target.value as any})} className="w-full px-4 py-2 border border-gray-300 rounded-lg">
-                    <option value="tfsa">TFSA</option>
-                    <option value="rrsp">RRSP</option>
-                    <option value="resp">RESP</option>
-                    <option value="corp">Corporate</option>
-                    <option value="non_registered">Non-Registered</option>
-                    <option value="rental">Rental Property</option>
-                    <option value="stocks">Stocks</option>
-                    <option value="bonds">Bonds</option>
-                    <option value="gics">GICs</option>
-                    <option value="savings">Savings</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Risk Level</label>
-                  <select value={newInvestment.risk_level} onChange={(e) => setNewInvestment({...newInvestment, risk_level: e.target.value as any})} className="w-full px-4 py-2 border border-gray-300 rounded-lg">
-                    <option value="low">Low</option>
-                    <option value="medium">Medium</option>
-                    <option value="high">High</option>
-                  </select>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Current Value ($)</label>
-                  <input type="number" value={newInvestment.value} onChange={(e) => setNewInvestment({...newInvestment, value: e.target.value})} className="w-full px-4 py-2 border border-gray-300 rounded-lg" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Return Rate (%)</label>
-                  <input type="number" step="0.01" value={newInvestment.return_rate} onChange={(e) => setNewInvestment({...newInvestment, return_rate: e.target.value})} className="w-full px-4 py-2 border border-gray-300 rounded-lg" />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">YTD Return (%)</label>
-                  <input type="number" step="0.01" value={newInvestment.ytd_return} onChange={(e) => setNewInvestment({...newInvestment, ytd_return: e.target.value})} className="w-full px-4 py-2 border border-gray-300 rounded-lg" />
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Provider</label>
-                  <input type="text" value={newInvestment.provider} onChange={(e) => setNewInvestment({...newInvestment, provider: e.target.value})} className="w-full px-4 py-2 border border-gray-300 rounded-lg" placeholder="e.g., Questrade" />
-                </div>
-              </div>
+      <Modal
+        isOpen={showAddModal}
+        onClose={() => setShowAddModal(false)}
+        title="Add New Investment"
+        subtitle="Track TFSA, RRSP, stocks, or savings accounts"
+        maxWidth="lg"
+        footer={
+          <>
+            <button onClick={() => setShowAddModal(false)} className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl">Cancel</button>
+            <button onClick={handleAddInvestment} className="px-5 py-2 bg-emerald-600 text-white text-sm font-semibold rounded-xl hover:bg-emerald-700">Add Investment</button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Investment Name</label>
+            <input type="text" value={newInvestment.name} onChange={(e) => setNewInvestment({...newInvestment, name: e.target.value})} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none" placeholder="e.g., TFSA High Interest Savings" />
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Account Type</label>
+              <select value={newInvestment.type} onChange={(e) => setNewInvestment({...newInvestment, type: e.target.value as any})} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none">
+                <option value="tfsa">TFSA</option>
+                <option value="rrsp">RRSP</option>
+                <option value="resp">RESP</option>
+                <option value="corp">Corporate</option>
+                <option value="non_registered">Non-Registered</option>
+                <option value="rental">Rental Property</option>
+                <option value="stocks">Stocks</option>
+                <option value="bonds">Bonds</option>
+                <option value="gics">GICs</option>
+                <option value="savings">Savings</option>
+              </select>
             </div>
-            <div className="mt-6 flex gap-3 justify-end">
-              <button onClick={() => setShowAddModal(false)} className="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300">Cancel</button>
-              <button onClick={handleAddInvestment} className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700">Add Investment</button>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Risk Level</label>
+              <select value={newInvestment.risk_level} onChange={(e) => setNewInvestment({...newInvestment, risk_level: e.target.value as any})} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none">
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+              </select>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Current Value ($)</label>
+              <input type="number" value={newInvestment.value} onChange={(e) => setNewInvestment({...newInvestment, value: e.target.value})} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Return Rate (%)</label>
+              <input type="number" step="0.01" value={newInvestment.return_rate} onChange={(e) => setNewInvestment({...newInvestment, return_rate: e.target.value})} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none" />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">YTD Return (%)</label>
+              <input type="number" step="0.01" value={newInvestment.ytd_return} onChange={(e) => setNewInvestment({...newInvestment, ytd_return: e.target.value})} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Provider</label>
+              <input type="text" value={newInvestment.provider} onChange={(e) => setNewInvestment({...newInvestment, provider: e.target.value})} className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none" placeholder="e.g., Questrade" />
             </div>
           </div>
         </div>
-      )}
+      </Modal>
     </div>
   );
 };

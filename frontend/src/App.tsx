@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Home,
   CreditCard,
@@ -18,6 +18,8 @@ import {
   PieChart as PieChartIcon,
   RotateCcw,
   Check,
+  Search,
+  ArrowRight,
 } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { FinanceProvider, useFinance } from './context/FinanceContext';
@@ -39,10 +41,25 @@ const AppContent: React.FC = () => {
   const { preferences, updatePreferences, resetGuestData } = useFinance();
   const [currentPage, setCurrentPage] = useState<Page>('dashboard');
   const [showSettings, setShowSettings] = useState(false);
+  const [showCommandPalette, setShowCommandPalette] = useState(false);
+  const [commandQuery, setCommandQuery] = useState('');
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('profile');
   const [profileName, setProfileName] = useState(preferences.fullName);
   const [profileCurrency, setProfileCurrency] = useState(preferences.currency);
   const [savedNotice, setSavedNotice] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShowCommandPalette((prev) => !prev);
+      } else if (e.key === 'Escape') {
+        setShowCommandPalette(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   if (!user) {
     return <LoginPage />;
@@ -122,6 +139,19 @@ const AppContent: React.FC = () => {
               </div>
             </div>
             <div className="flex items-center gap-2 sm:gap-3">
+              <button
+                onClick={() => {
+                  setCommandQuery('');
+                  setShowCommandPalette(true);
+                }}
+                className="hidden sm:flex items-center gap-2 px-3 py-1.5 text-xs text-slate-500 dark:text-slate-400 bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/70 dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-xl transition-colors mr-1"
+              >
+                <Search className="w-3.5 h-3.5" />
+                <span>Quick jump...</span>
+                <kbd className="px-1.5 py-0.5 text-[10px] font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded">
+                  ⌘K
+                </kbd>
+              </button>
               <div className="hidden md:block text-right mr-1">
                 <p className="text-xs font-medium text-gray-500 dark:text-slate-400">Welcome,</p>
                 <p className="text-sm font-bold text-gray-900 dark:text-white">{displayName}</p>
@@ -264,6 +294,72 @@ const AppContent: React.FC = () => {
 
       {/* Floating AI Advisor Chat */}
       <AIChatAssistant onNavigate={setCurrentPage} />
+
+      {/* Command Palette (⌘K) */}
+      {showCommandPalette && (
+        <div
+          className="fixed inset-0 z-[110] bg-slate-950/60 backdrop-blur-sm flex items-start justify-center pt-[15vh] p-4"
+          onClick={() => setShowCommandPalette(false)}
+        >
+          <div
+            className="w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-3 px-4 py-3 border-b border-slate-100 dark:border-slate-800">
+              <Search className="w-4 h-4 text-slate-400" />
+              <input
+                type="text"
+                autoFocus
+                value={commandQuery}
+                onChange={(e) => setCommandQuery(e.target.value)}
+                placeholder="Jump to a page or action..."
+                className="flex-1 bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 outline-none"
+              />
+              <button
+                onClick={() => setShowCommandPalette(false)}
+                className="text-[11px] px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500"
+              >
+                ESC
+              </button>
+            </div>
+            <div className="max-h-72 overflow-y-auto p-2 space-y-1">
+              {navItems
+                .filter((item) => item.label.toLowerCase().includes(commandQuery.toLowerCase()))
+                .map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={() => {
+                        setCurrentPage(item.id);
+                        setShowCommandPalette(false);
+                      }}
+                      className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-blue-950/50 hover:text-blue-700 dark:hover:text-blue-300 transition-colors"
+                    >
+                      <span className="flex items-center gap-3 font-medium">
+                        <Icon className="w-4 h-4 text-slate-400" />
+                        {item.label}
+                      </span>
+                      <ArrowRight className="w-3.5 h-3.5 opacity-50" />
+                    </button>
+                  );
+                })}
+              <button
+                onClick={() => {
+                  updatePreferences({ darkMode: !preferences.darkMode });
+                  setShowCommandPalette(false);
+                }}
+                className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                <span className="flex items-center gap-3 font-medium">
+                  {preferences.darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-400" />}
+                  Toggle {preferences.darkMode ? 'Light' : 'Dark'} Mode
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Settings Modal */}
       {showSettings && (
