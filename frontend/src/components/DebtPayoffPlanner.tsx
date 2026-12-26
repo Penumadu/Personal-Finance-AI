@@ -875,26 +875,39 @@ const DebtPayoffPlanner: React.FC<DebtPayoffPlannerProps> = ({ initialTab = 'pay
                       <span className="font-bold text-sm tabular-nums text-slate-900 dark:text-white">
                         {formatMoney(parseFloat(debt.balance) || 0, currency)}
                       </span>
-                      {!debt.isCard && (
-                        <div className="flex items-center gap-0.5">
-                          <button
-                            type="button"
-                            onClick={() => openEditDebt(debt)}
-                            className="p-1.5 text-slate-400 hover:text-indigo-600 rounded-lg"
-                            aria-label={`Edit ${debt.name}`}
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveDebt(debt.id)}
-                            className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg"
-                            aria-label={`Delete ${debt.name}`}
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      )}
+                      <div className="flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (debt.isCard) {
+                              const rawId = debt.id.replace(/^cc-/, '');
+                              const card = creditCards.find((c) => c.id === rawId);
+                              if (card) openEditCard(card);
+                            } else {
+                              openEditDebt(debt);
+                            }
+                          }}
+                          className="p-1.5 text-slate-400 hover:text-indigo-600 rounded-lg"
+                          aria-label={`Edit ${debt.name}`}
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (debt.isCard) {
+                              const rawId = debt.id.replace(/^cc-/, '');
+                              void handleRemoveCard(rawId);
+                            } else {
+                              void handleRemoveDebt(debt.id);
+                            }
+                          }}
+                          className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg"
+                          aria-label={`Delete ${debt.name}`}
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 ))}
