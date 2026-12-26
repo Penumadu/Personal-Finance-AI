@@ -5,7 +5,9 @@ import {
   buildMortgageAmortizationSchedule,
   getMortgageSnapshotAsOf,
   calculateFamilyCashFlow,
+  getEffectiveVariableRateInfo,
 } from './financeMath.ts';
+import { getFallbackBocRates } from './bocRates.ts';
 
 // 1. Canadian fixed semi-annual compounding vs variable monthly compounding
 const fixedMonthly = getEffectiveMonthlyRate(5.24, 'fixed');
@@ -109,4 +111,43 @@ assert.equal(surplusCF.netMonthlyIncome, 12000);
 assert.equal(surplusCF.isDeficit, false);
 assert.ok(surplusCF.monthlySurplusAmount > 6000);
 
-console.log('ALL FINANCE MATH TESTS PASSED (7/7)');
+// 8. Bank of Canada rate hikes increase variable mortgage rate & payment, leaving fixed unchanged
+const boc = getFallbackBocRates();
+const varMortgage = {
+  ...mortgage,
+  id: 'm-var',
+  name: 'Variable Home',
+  loanType: 'variable' as const,
+  interestRate: '5.50',
+  startDate: '2025-03-15',
+  monthlyPayment: String(calculateMortgagePayment(600000, 5.5, 300, 'variable')),
+  variablePaymentType: 'adjustable' as const,
+};
+
+const varBaseSnap = getMortgageSnapshotAsOf(varMortgage, new Date(2026, 11, 26), { bocRates: boc, rateShockBps: 0 });
+const varHikeSnap = getMortgageSnapshotAsOf(varMortgage, new Date(2026, 11, 26), { bocRates: boc, rateShockBps: 100 });
+const fixedHikeSnap = getMortgageSnapshotAsOf(mortgage, new Date(2026, 11, 26), { bocRates: boc, rateShockBps: 100 });
+
+assert.ok(varHikeSnap.effectiveInterestRate > varBaseSnap.effectiveInterestRate, 'BoC +100bps hike must raise variable rate');
+assert.ok(varHikeSnap.currentMonthPayment > varBaseSnap.currentMonthPayment, 'Adjustable variable payment must increase on BoC hike');
+assert.equal(fixedHikeSnap.effectiveInterestRate, 5.24, 'Fixed mortgage rate must not change on BoC hike');
+
+// 9. Prime spread & static-payment trigger rate warning
+const primeSpreadInfo = getEffectiveVariableRateInfo(
+  { ...varMortgage, primeSpread: '-0.85' },
+  { bocRates: boc, rateShockBps: 50 }
+);
+assert.equal(
+  primeSpreadInfo.effectiveRate,
+  Number((boc.primeRate - 0.85 + 0.5).toFixed(2)),
+  'Prime spread + shock must compute exact effective rate'
+);
+
+const staticVarSnap = getMortgageSnapshotAsOf(
+  { ...varMortgage, variablePaymentType: 'static', monthlyPayment: '2800' },
+  new Date(2026, 11, 26),
+  { bocRates: boc, rateShockBps: 300 }
+);
+assert.equal(staticVarSnap.triggerRateWarning, true, 'Static variable mortgage must trigger warning when interest exceeds payment');
+
+console.log('ALL FINANCE MATH TESTS PASSED (9/9)');

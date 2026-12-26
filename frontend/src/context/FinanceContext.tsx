@@ -3,6 +3,13 @@ import { collection, query, where, onSnapshot, addDoc, deleteDoc, doc, setDoc, u
 import { db } from '../lib/firebase';
 import { useAuth } from './AuthContext';
 import {
+  BocRatesSnapshot,
+  fetchCanadaRates,
+  getFallbackBocRates,
+  getStoredRatesApiKey,
+  setStoredRatesApiKey,
+} from '../lib/bocRates';
+import {
   SAMPLE_INVESTMENTS,
   SAMPLE_INCOME,
   SAMPLE_CREDIT_CARDS,
@@ -68,6 +75,8 @@ export interface MortgageItem {
   renewalDate: string;
   paymentFrequency: 'monthly' | 'biweekly' | 'accelerated';
   balanceAsOfDate?: string;
+  primeSpread?: string;
+  variablePaymentType?: 'adjustable' | 'static';
 }
 
 export interface RecurringBillItem {
@@ -169,6 +178,13 @@ interface FinanceContextType {
   goals: FinancialGoalItem[];
   preferences: UserPreferences;
   loading: boolean;
+  canadaRates: BocRatesSnapshot;
+  canadaRatesLoading: boolean;
+  rateShockBps: number;
+  setRateShockBps: (bps: number) => void;
+  refreshCanadaRates: (forceRefresh?: boolean, customApiKey?: string) => Promise<void>;
+  ratesApiKey: string;
+  setRatesApiKey: (key: string) => void;
   // CRUD helpers
   addInvestment: (item: Omit<InvestmentItem, 'id'>) => Promise<void>;
   updateInvestment: (id: string, item: Omit<InvestmentItem, 'id'>) => Promise<void>;
@@ -214,6 +230,10 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [recurringBills, setRecurringBills] = useState<RecurringBillItem[]>([]);
   const [budgets, setBudgets] = useState<BudgetLimitItem[]>(SAMPLE_BUDGETS);
   const [goals, setGoals] = useState<FinancialGoalItem[]>(DEFAULT_GOALS);
+  const [canadaRates, setCanadaRates] = useState<BocRatesSnapshot>(() => getFallbackBocRates());
+  const [canadaRatesLoading, setCanadaRatesLoading] = useState<boolean>(false);
+  const [rateShockBps, setRateShockBps] = useState<number>(0);
+  const [ratesApiKey, setRatesApiKeyState] = useState<string>(() => getStoredRatesApiKey());
   const [preferences, setPreferences] = useState<UserPreferences>(() => {
     const loaded = loadGuestItem<Partial<UserPreferences>>(STORAGE_KEYS.preferences, DEFAULT_PREFS);
     return {
@@ -225,6 +245,29 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       },
     };
   });
+
+  const setRatesApiKey = useCallback((key: string) => {
+    setStoredRatesApiKey(key);
+    setRatesApiKeyState(key.trim());
+  }, []);
+
+  const refreshCanadaRates = useCallback(
+    async (forceRefresh = false, customApiKey?: string) => {
+      setCanadaRatesLoading(true);
+      try {
+        const snap = await fetchCanadaRates(forceRefresh, customApiKey ?? ratesApiKey);
+        setCanadaRates(snap);
+      } finally {
+        setCanadaRatesLoading(false);
+      }
+    },
+    [ratesApiKey]
+  );
+
+  // Fetch live Bank of Canada rates on startup
+  useEffect(() => {
+    void refreshCanadaRates(false);
+  }, [refreshCanadaRates]);
 
   // Sync dark mode class on <html>
   useEffect(() => {
@@ -665,6 +708,13 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         goals,
         preferences,
         loading,
+        canadaRates,
+        canadaRatesLoading,
+        rateShockBps,
+        setRateShockBps,
+        refreshCanadaRates,
+        ratesApiKey,
+        setRatesApiKey,
         addInvestment,
         updateInvestment,
         removeInvestment,

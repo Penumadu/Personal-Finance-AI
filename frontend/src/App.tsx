@@ -132,53 +132,58 @@ const AppContent: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 font-sans text-slate-900 dark:text-slate-100 selection:bg-blue-200 transition-colors duration-200">
+    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B1120] font-sans text-slate-900 dark:text-slate-100 selection:bg-blue-200 dark:selection:bg-blue-900 transition-colors duration-200">
       {/* Header */}
-      <header className="sticky top-0 z-50 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-gray-200/60 dark:border-slate-800">
+      <header className="sticky top-0 z-50 bg-white/90 dark:bg-slate-950/90 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center h-16">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-gradient-to-br from-blue-600 to-indigo-600 rounded-xl flex items-center justify-center shadow-lg shadow-blue-500/20">
-                <DollarSign className="w-6 h-6 text-white" />
+              <div className="w-9 h-9 bg-slate-900 dark:bg-blue-600 rounded-lg flex items-center justify-center shadow-sm" aria-hidden="true">
+                <DollarSign className="w-5 h-5 text-white" />
               </div>
               <div>
                 <div className="flex items-center gap-2">
-                  <h1 className="text-xl font-heading font-bold text-gray-900 dark:text-white tracking-tight">FinanceAI</h1>
+                  <h1 className="text-lg font-heading font-bold text-slate-900 dark:text-white tracking-tight">FinanceAI</h1>
                   {user.isAnonymous && (
-                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200/80 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-900/60">
                       Demo
                     </span>
                   )}
                 </div>
-                <p className="text-[11px] font-medium text-blue-600 dark:text-blue-400 tracking-wide uppercase">AI-Powered Advisor</p>
+                <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tracking-wide">Family Wealth Platform</p>
               </div>
             </div>
-            <div className="flex items-center gap-2 sm:gap-3">
+            <div className="flex items-center gap-1.5 sm:gap-2.5">
               <button
+                type="button"
                 onClick={() => {
                   setCommandQuery('');
                   setShowCommandPalette(true);
                 }}
-                className="hidden sm:flex items-center gap-2 px-3 py-1.5 text-xs text-slate-500 dark:text-slate-400 bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/70 dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-xl transition-colors mr-1"
+                aria-label="Open quick jump command palette"
+                className="hidden sm:flex items-center gap-2 px-3 py-1.5 text-xs text-slate-600 dark:text-slate-300 bg-slate-100/90 dark:bg-slate-900 hover:bg-slate-200/70 dark:hover:bg-slate-800 border border-slate-200/90 dark:border-slate-800 rounded-lg transition-colors mr-1"
               >
-                <Search className="w-3.5 h-3.5" />
+                <Search className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
                 <span>Quick jump...</span>
-                <kbd className="px-1.5 py-0.5 text-[10px] font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded">
+                <kbd className="px-1.5 py-0.5 text-[10px] font-semibold bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded">
                   ⌘K
                 </kbd>
               </button>
               <div className="hidden md:block text-right mr-1">
-                <p className="text-xs font-medium text-gray-500 dark:text-slate-400">Welcome,</p>
-                <p className="text-sm font-bold text-gray-900 dark:text-white">{displayName}</p>
+                <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 leading-none">Signed in as</p>
+                <p className="text-sm font-semibold text-slate-900 dark:text-white mt-0.5">{displayName}</p>
               </div>
               <button
+                type="button"
                 onClick={() => updatePreferences({ darkMode: !preferences.darkMode })}
-                className="p-2 text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100/70 dark:hover:bg-slate-800 rounded-full transition-all"
+                aria-label={preferences.darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+                className="p-2 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors"
                 title={preferences.darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
               >
-                {preferences.darkMode ? <Sun className="w-5 h-5 text-amber-400" /> : <Moon className="w-5 h-5" />}
+                {preferences.darkMode ? <Sun className="w-4 h-4 text-amber-400" aria-hidden="true" /> : <Moon className="w-4 h-4" aria-hidden="true" />}
               </button>
               <button
+                type="button"
                 onClick={() => {
                   setProfileName(preferences.fullName);
                   setProfileHousehold(preferences.householdName);
@@ -187,24 +192,29 @@ const AppContent: React.FC = () => {
                   setProfileCurrency(preferences.currency);
                   setShowSettings(true);
                 }}
-                className="p-2 text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100/70 dark:hover:bg-slate-800 rounded-full transition-all"
+                aria-label="Open settings"
+                className="p-2 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors"
                 title="Settings"
               >
-                <Settings className="w-5 h-5" />
+                <Settings className="w-4 h-4" aria-hidden="true" />
               </button>
               <button
+                type="button"
                 onClick={logout}
-                className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-full transition-all"
+                aria-label="Sign out"
+                className="p-2 text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg transition-colors"
                 title="Logout"
               >
-                <LogOut className="w-5 h-5" />
+                <LogOut className="w-4 h-4" aria-hidden="true" />
               </button>
               <button
+                type="button"
                 onClick={() => setShowSettings(true)}
-                className="h-8 w-8 rounded-full bg-gradient-to-tr from-emerald-400 to-emerald-600 border-2 border-white dark:border-slate-700 shadow-sm flex items-center justify-center cursor-pointer"
+                aria-label="Open profile and settings"
+                className="h-8 w-8 rounded-lg bg-slate-900 dark:bg-slate-700 text-white text-xs font-semibold flex items-center justify-center hover:bg-slate-800 dark:hover:bg-slate-600 transition-colors"
                 title="Profile & Settings"
               >
-                <span className="text-white text-xs font-bold">{initials}</span>
+                {initials}
               </button>
             </div>
           </div>

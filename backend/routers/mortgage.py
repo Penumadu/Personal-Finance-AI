@@ -1,13 +1,15 @@
 """
 Mortgage Analyzer API Router
 """
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Header, Query
 from pydantic import BaseModel, Field
 from typing import Optional, List
 from services.mortgage_service import MortgageService
+from services.boc_rates_service import BankOfCanadaRatesService
 
 router = APIRouter()
 mortgage_service = MortgageService()
+boc_rates_service = BankOfCanadaRatesService()
 
 class MortgageInput(BaseModel):
     original_principal: float = Field(..., gt=0, description="Original loan amount")
@@ -67,3 +69,12 @@ async def calculate_refinance(data: RefinanceInput):
 async def get_refi_options():
     """Get current refinance rate options."""
     return mortgage_service.get_current_rates()
+
+
+@router.get("/canada-rates")
+async def get_canada_rates(
+    refresh: bool = Query(default=False, description="Bypass cache and fetch latest Bank of Canada rates"),
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
+):
+    """Get live Bank of Canada overnight policy rate, prime rate, and hike/cut history."""
+    return boc_rates_service.get_canada_rates(force_refresh=refresh, api_key=x_api_key)

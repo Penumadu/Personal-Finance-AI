@@ -407,9 +407,10 @@ const BudgetAnalyzer: React.FC = () => {
         actions={
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             <select
+              aria-label="Filter expenses by month"
               value={selectedMonth}
               onChange={(e) => setSelectedMonth(e.target.value)}
-              className="px-3 py-2.5 text-sm font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-xl outline-none"
+              className="px-3 py-2 text-sm font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-lg outline-none"
             >
               {availableMonths.map((mk) => (
                 <option key={mk} value={mk}>
@@ -419,16 +420,20 @@ const BudgetAnalyzer: React.FC = () => {
               <option value="ALL">All Months</option>
             </select>
             <button
+              type="button"
               onClick={() => setShowImportModal(true)}
-              className="px-3.5 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm rounded-xl font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors flex items-center justify-center gap-2"
+              className="px-3.5 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm rounded-lg font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors flex items-center justify-center gap-2"
             >
-              <FileUp className="w-4 h-4" /> Import CSV
+              <FileUp className="w-4 h-4" aria-hidden="true" />
+              <span>Import CSV</span>
             </button>
             <button
+              type="button"
               onClick={openAddTx}
-              className="px-4 py-2.5 bg-emerald-600 text-white text-sm rounded-xl font-semibold hover:bg-emerald-700 transition-colors shadow-sm flex items-center justify-center gap-2"
+              className="px-4 py-2 bg-slate-900 dark:bg-emerald-600 text-white text-sm rounded-lg font-semibold hover:bg-slate-800 dark:hover:bg-emerald-700 transition-colors flex items-center justify-center gap-2"
             >
-              <Plus className="w-4 h-4" /> Add Expense
+              <Plus className="w-4 h-4" aria-hidden="true" />
+              <span>Add Expense</span>
             </button>
           </div>
         }
@@ -449,18 +454,20 @@ const BudgetAnalyzer: React.FC = () => {
         <div className="space-y-6">
           {/* Family Monthly Cash Flow & Deficit/Surplus Verdict Banner */}
           <div
-            className={`p-5 sm:p-6 rounded-2xl border ${
+            role="status"
+            className={`p-5 rounded-xl border ${
               cashFlow.isDeficit
-                ? 'bg-red-50 dark:bg-red-950/35 border-red-200 dark:border-red-900/60'
-                : 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/60'
+                ? 'bg-red-50/90 dark:bg-red-950/35 border-red-200 dark:border-red-900/70'
+                : 'bg-emerald-50/90 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/70'
             }`}
           >
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div className="flex items-start gap-3.5">
                 <div
-                  className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
+                  className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${
                     cashFlow.isDeficit ? 'bg-red-600 text-white' : 'bg-emerald-600 text-white'
                   }`}
+                  aria-hidden="true"
                 >
                   {cashFlow.isDeficit ? <TrendingDown className="w-5 h-5" /> : <TrendingUp className="w-5 h-5" />}
                 </div>

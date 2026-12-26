@@ -7,6 +7,27 @@ import type {
   CreditCardItem,
   RecurringBillItem,
 } from '../context/FinanceContext';
+import {
+  type BocRatesSnapshot,
+  getBocRatesAsOfMonth,
+  getBocRateDeltaBetween,
+} from './bocRates';
+
+export interface VariableRateOptions {
+  bocRates?: BocRatesSnapshot | null;
+  rateShockBps?: number; // e.g. +25, +50, +100 bps simulated BoC hike
+}
+
+export interface EffectiveVariableRateInfo {
+  baseRate: number;
+  effectiveRate: number;
+  bocDeltaPercent: number;
+  shockDeltaPercent: number;
+  totalDeltaPercent: number;
+  isVariableAdjusted: boolean;
+  primeRateUsed: number | null;
+  policyRateUsed: number | null;
+}
 
 export const CURRENCY_SYMBOLS: Record<string, string> = {
   CAD: '$',
@@ -102,7 +123,75 @@ export function getRecurringBillMonthlyAmount(bill: { amount: string; frequency:
   }
 }
 
-export function getPropertyMonthlyExpenses(m: MortgageItem): {
+export function getEffectiveVariableRateInfo(
+  m: MortgageItem,
+  options?: VariableRateOptions,
+  targetMonthKey?: string
+): EffectiveVariableRateInfo {
+  const baseRate = parseFloat(m.interestRate || '0') || 0;
+  const isVar = m.loanType === 'variable' || m.loanType === 'heloc';
+  const shockDeltaPercent = isVar && options?.rateShockBps ? options.rateShockBps / 100 : 0;
+
+  if (!isVar || (!options?.bocRates && shockDeltaPercent === 0)) {
+    return {
+      baseRate,
+      effectiveRate: baseRate,
+      bocDeltaPercent: 0,
+      shockDeltaPercent: 0,
+      totalDeltaPercent: 0,
+      isVariableAdjusted: false,
+      primeRateUsed: options?.bocRates?.primeRate ?? null,
+      policyRateUsed: options?.bocRates?.policyRate ?? null,
+    };
+  }
+
+  const bocRates = options?.bocRates;
+  const anchor = getMortgageAnchor(m);
+  const anchorKey = `${anchor.year}-${String(anchor.month).padStart(2, '0')}`;
+  const resolvedMonthKey = targetMonthKey || getYearMonthKey();
+  const targetBoc = targetMonthKey
+    ? getBocRatesAsOfMonth(bocRates, resolvedMonthKey)
+    : bocRates
+    ? { policyRate: bocRates.policyRate, primeRate: bocRates.primeRate }
+    : null;
+
+  const hasPrimeSpread =
+    m.primeSpread !== undefined &&
+    m.primeSpread !== '' &&
+    !Number.isNaN(parseFloat(m.primeSpread));
+
+  let bocDeltaPercent = 0;
+  let effectiveRate = baseRate;
+
+  if (hasPrimeSpread && targetBoc) {
+    const spread = parseFloat(m.primeSpread!);
+    effectiveRate = Math.max(0.1, targetBoc.primeRate + spread + shockDeltaPercent);
+    bocDeltaPercent = Number((effectiveRate - shockDeltaPercent - baseRate).toFixed(2));
+  } else {
+    bocDeltaPercent = bocRates
+      ? getBocRateDeltaBetween(bocRates, anchorKey, targetMonthKey)
+      : 0;
+    effectiveRate = Math.max(0.1, baseRate + bocDeltaPercent + shockDeltaPercent);
+  }
+
+  const totalDeltaPercent = Number((effectiveRate - baseRate).toFixed(2));
+
+  return {
+    baseRate,
+    effectiveRate: Number(effectiveRate.toFixed(2)),
+    bocDeltaPercent: Number(bocDeltaPercent.toFixed(2)),
+    shockDeltaPercent: Number(shockDeltaPercent.toFixed(2)),
+    totalDeltaPercent,
+    isVariableAdjusted: Math.abs(totalDeltaPercent) >= 0.005,
+    primeRateUsed: targetBoc?.primeRate ?? bocRates?.primeRate ?? null,
+    policyRateUsed: targetBoc?.policyRate ?? bocRates?.policyRate ?? null,
+  };
+}
+
+export function getPropertyMonthlyExpenses(
+  m: MortgageItem,
+  rateOptions?: VariableRateOptions
+): {
   mortgage: number;
   propertyTax: number;
   insurance: number;
@@ -110,7 +199,16 @@ export function getPropertyMonthlyExpenses(m: MortgageItem): {
   totalMonthly: number;
   totalAnnual: number;
 } {
-  const baseMortgage = parseFloat(m.monthlyPayment || '0') || 0;
+  let baseMortgage = parseFloat(m.monthlyPayment || '0') || 0;
+  if (rateOptions && (m.loanType === 'variable' || m.loanType === 'heloc')) {
+    const snap = getMortgageSnapshotAsOf(m, new Date(), rateOptions);
+    if (snap.currentMonthPayment > 0) {
+      baseMortgage =
+        m.paymentFrequency === 'accelerated'
+          ? snap.currentMonthPayment / (13 / 12)
+          : snap.currentMonthPayment;
+    }
+  }
   const mortgage = m.paymentFrequency === 'accelerated' ? baseMortgage * (13 / 12) : baseMortgage;
   const propertyTax = (parseFloat(m.propertyTaxAnnual || '0') || 0) / 12;
   const insurance = parseFloat(m.homeInsuranceMonthly || '0') || 0;
@@ -162,6 +260,7 @@ export interface AmortizationMonthRow {
   dateISO: string; // YYYY-MM-01
   label: string; // e.g. "Dec 2026"
   year: number;
+  effectiveRate: number; // Annual rate (%) applied in this month
   openingBalance: number;
   payment: number;
   principalPaid: number;
@@ -213,23 +312,26 @@ function getMortgageAnchor(mortgage: MortgageItem): {
 export function buildMortgageAmortizationSchedule(
   mortgage: MortgageItem,
   extraMonthly = 0,
-  annualLumpSum = 0
+  annualLumpSum = 0,
+  rateOptions?: VariableRateOptions
 ): AmortizationMonthRow[] {
   const anchor = getMortgageAnchor(mortgage);
   let balance = anchor.openingBalance;
   if (balance <= 0) return [];
 
   const propertyValue = parseFloat(mortgage.propertyValue || '0') || balance;
-  const rate = parseFloat(mortgage.interestRate || '0') || 0;
-  const monthlyRate = getEffectiveMonthlyRate(rate, mortgage.loanType);
+  const baseRate = parseFloat(mortgage.interestRate || '0') || 0;
   const termMonths = Math.max(1, parseInt(mortgage.termMonths || '300', 10) || 300);
+  const isVariable = mortgage.loanType === 'variable' || mortgage.loanType === 'heloc';
+  const isAdjustablePayment = isVariable && mortgage.variablePaymentType !== 'static';
+  const todayMonthKey = getYearMonthKey();
 
-  const baseMonthly =
+  const initialBaseMonthly =
     parseFloat(mortgage.monthlyPayment || '0') ||
-    calculateMortgagePayment(balance, rate, termMonths, mortgage.loanType);
+    calculateMortgagePayment(balance, baseRate, termMonths, mortgage.loanType);
 
-  const effectiveMonthlyPayment =
-    mortgage.paymentFrequency === 'accelerated' ? baseMonthly * (13 / 12) : baseMonthly;
+  let currentBaseMonthly = initialBaseMonthly;
+  let lastRateApplied = baseRate;
 
   const rows: AmortizationMonthRow[] = [];
   let cumulativePrincipal = 0;
@@ -240,21 +342,55 @@ export function buildMortgageAmortizationSchedule(
 
   for (let monthIndex = 1; monthIndex <= 480 && balance > 0.01; monthIndex++) {
     const openingBalance = balance;
+    const monthKey = `${year}-${String(month).padStart(2, '0')}`;
+    const dateISO = `${monthKey}-01`;
+    const label = formatMonthLabel(year, month);
+
+    // Apply BoC historical hikes/cuts for variable/HELOC loans, and apply simulated shock from current month onward
+    let monthRate = baseRate;
+    if (isVariable && rateOptions) {
+      const shockForMonth = monthKey >= todayMonthKey ? (rateOptions.rateShockBps || 0) : 0;
+      const rateInfo = getEffectiveVariableRateInfo(
+        mortgage,
+        { bocRates: rateOptions.bocRates, rateShockBps: shockForMonth },
+        monthKey <= todayMonthKey ? monthKey : undefined
+      );
+      monthRate = rateInfo.effectiveRate;
+    }
+
+    if (isAdjustablePayment && rateOptions && Math.abs(monthRate - lastRateApplied) >= 0.005) {
+      const remainingTerm = Math.max(12, termMonths - (monthIndex - 1));
+      const recalculated = calculateMortgagePayment(
+        openingBalance,
+        monthRate,
+        remainingTerm,
+        mortgage.loanType
+      );
+      if (recalculated > 0) {
+        currentBaseMonthly = recalculated;
+      }
+      lastRateApplied = monthRate;
+    }
+
+    const monthlyRate = getEffectiveMonthlyRate(monthRate, mortgage.loanType);
+    const effectiveMonthlyPayment =
+      mortgage.paymentFrequency === 'accelerated'
+        ? currentBaseMonthly * (13 / 12)
+        : currentBaseMonthly;
+
     const interestPaid = openingBalance * monthlyRate;
     const scheduledPay =
       effectiveMonthlyPayment + extraMonthly + (monthIndex % 12 === 0 ? annualLumpSum : 0);
 
-    const dateISO = `${year}-${String(month).padStart(2, '0')}-01`;
-    const label = formatMonthLabel(year, month);
-
     if (scheduledPay <= interestPaid) {
-      // Negative amortization guard — record single row and stop safely
+      // Negative amortization guard (or static-payment variable trigger rate hit)
       cumulativeInterest += interestPaid;
       rows.push({
         monthIndex,
         dateISO,
         label,
         year,
+        effectiveRate: monthRate,
         openingBalance,
         payment: scheduledPay,
         principalPaid: 0,
@@ -280,6 +416,7 @@ export function buildMortgageAmortizationSchedule(
       dateISO,
       label,
       year,
+      effectiveRate: monthRate,
       openingBalance,
       payment: actualPayment,
       principalPaid,
@@ -321,18 +458,25 @@ export interface MortgageLiveSnapshot {
   asOfLabel: string;
   asOfMonthKey: string;
   anchorSource: 'checkpoint' | 'startDate' | 'today';
+  baseInterestRate: number;
+  effectiveInterestRate: number;
+  bocRateDelta: number;
+  shockDelta: number;
+  triggerRateWarning: boolean;
   schedule: AmortizationMonthRow[];
 }
 
 export function getMortgageSnapshotAsOf(
   mortgage: MortgageItem,
-  asOfDate: Date = new Date()
+  asOfDate: Date = new Date(),
+  rateOptions?: VariableRateOptions
 ): MortgageLiveSnapshot {
   const anchor = getMortgageAnchor(mortgage);
-  const schedule = buildMortgageAmortizationSchedule(mortgage);
+  const schedule = buildMortgageAmortizationSchedule(mortgage, 0, 0, rateOptions);
   const propertyValue = parseFloat(mortgage.propertyValue || '0') || anchor.openingBalance;
   const asOfMonthKey = getYearMonthKey(asOfDate);
   const asOfLabel = formatMonthLabel(asOfDate.getFullYear(), asOfDate.getMonth() + 1);
+  const rateInfo = getEffectiveVariableRateInfo(mortgage, rateOptions);
   const renewalYM = parseYearMonth(mortgage.renewalDate);
   const renewalKey = renewalYM
     ? `${renewalYM.year}-${String(renewalYM.month).padStart(2, '0')}`
@@ -342,6 +486,7 @@ export function getMortgageSnapshotAsOf(
     ? schedule.find((r) => r.dateISO.startsWith(renewalKey))
     : undefined;
   const balanceAtRenewal = renewalRow ? renewalRow.closingBalance : 0;
+  const triggerRateWarning = schedule.some((r) => r.principalPaid === 0 && r.interestPaid > r.payment);
 
   if (schedule.length === 0) {
     return {
@@ -363,6 +508,11 @@ export function getMortgageSnapshotAsOf(
       asOfLabel,
       asOfMonthKey,
       anchorSource: anchor.source,
+      baseInterestRate: rateInfo.baseRate,
+      effectiveInterestRate: rateInfo.effectiveRate,
+      bocRateDelta: rateInfo.bocDeltaPercent,
+      shockDelta: rateInfo.shockDeltaPercent,
+      triggerRateWarning: false,
       schedule,
     };
   }
@@ -392,6 +542,11 @@ export function getMortgageSnapshotAsOf(
       asOfLabel,
       asOfMonthKey,
       anchorSource: anchor.source,
+      baseInterestRate: rateInfo.baseRate,
+      effectiveInterestRate: first.effectiveRate,
+      bocRateDelta: rateInfo.bocDeltaPercent,
+      shockDelta: rateInfo.shockDeltaPercent,
+      triggerRateWarning,
       schedule,
     };
   }
@@ -416,6 +571,11 @@ export function getMortgageSnapshotAsOf(
       asOfLabel,
       asOfMonthKey,
       anchorSource: anchor.source,
+      baseInterestRate: rateInfo.baseRate,
+      effectiveInterestRate: lastRow.effectiveRate,
+      bocRateDelta: rateInfo.bocDeltaPercent,
+      shockDelta: rateInfo.shockDeltaPercent,
+      triggerRateWarning,
       schedule,
     };
   }
@@ -444,6 +604,11 @@ export function getMortgageSnapshotAsOf(
     asOfLabel: matched.label,
     asOfMonthKey: matched.dateISO.slice(0, 7),
     anchorSource: anchor.source,
+    baseInterestRate: rateInfo.baseRate,
+    effectiveInterestRate: matched.effectiveRate,
+    bocRateDelta: rateInfo.bocDeltaPercent,
+    shockDelta: rateInfo.shockDeltaPercent,
+    triggerRateWarning,
     schedule,
   };
 }
@@ -459,6 +624,7 @@ export interface FamilyCashFlowInput {
   useNetIncome: boolean;
   liquidSavings?: number;
   monthKey?: string; // YYYY-MM or 'ALL'
+  rateOptions?: VariableRateOptions;
 }
 
 export interface FamilyCashFlowResult {
@@ -497,7 +663,7 @@ export function calculateFamilyCashFlow(input: FamilyCashFlowInput): FamilyCashF
   const effectiveIncomeUsed = input.useNetIncome ? netMonthlyIncome : grossMonthlyIncome;
 
   const housingMonthly = input.mortgages.reduce(
-    (sum, m) => sum + getPropertyMonthlyExpenses(m).totalMonthly,
+    (sum, m) => sum + getPropertyMonthlyExpenses(m, input.rateOptions).totalMonthly,
     0
   );
   const recurringBillsMonthly = input.recurringBills.reduce(

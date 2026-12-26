@@ -26,6 +26,10 @@ import {
   Download,
   RotateCcw,
   Calculator,
+  RefreshCw,
+  TrendingUp,
+  KeyRound,
+  AlertTriangle,
 } from 'lucide-react';
 import Card from './ui/Card';
 import { PageHeader, SegmentedTabs } from './ui/PageHeader';
@@ -45,7 +49,20 @@ import {
 type Property = MortgageItem;
 
 const MortgageAnalyzer: React.FC = () => {
-  const { mortgages: properties, addMortgage, updateMortgage, removeMortgage, preferences } = useFinance();
+  const {
+    mortgages: properties,
+    addMortgage,
+    updateMortgage,
+    removeMortgage,
+    preferences,
+    canadaRates,
+    canadaRatesLoading,
+    rateShockBps,
+    setRateShockBps,
+    refreshCanadaRates,
+    ratesApiKey,
+    setRatesApiKey,
+  } = useFinance();
   const currency = preferences.currency;
   const [selectedProperty, setSelectedProperty] = useState<Property | null>(properties[0] || null);
   const [extraMonthly, setExtraMonthly] = useState<number>(250);
@@ -53,8 +70,15 @@ const MortgageAnalyzer: React.FC = () => {
   const [editingPropertyId, setEditingPropertyId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'overview' | 'analysis' | 'schedule' | 'forecast'>('overview');
   const [showAddProperty, setShowAddProperty] = useState(false);
+  const [showApiConfig, setShowApiConfig] = useState(false);
+  const [apiKeyDraft, setApiKeyDraft] = useState(ratesApiKey);
   const [scheduleYear, setScheduleYear] = useState<string>('ALL');
   const [inspectMonthIndex, setInspectMonthIndex] = useState<number | null>(null);
+
+  const rateOptions = useMemo(
+    () => ({ bocRates: canadaRates, rateShockBps }),
+    [canadaRates, rateShockBps]
+  );
 
   const [newProperty, setNewProperty] = useState<Partial<Property>>({
     name: '',
@@ -73,6 +97,8 @@ const MortgageAnalyzer: React.FC = () => {
     renewalDate: '',
     paymentFrequency: 'monthly',
     balanceAsOfDate: '',
+    primeSpread: '',
+    variablePaymentType: 'adjustable',
   });
 
   useEffect(() => {
@@ -87,16 +113,18 @@ const MortgageAnalyzer: React.FC = () => {
 
   const currentMonthKey = getYearMonthKey(new Date());
 
-  // Live snapshots as of today for every property
+  // Live snapshots as of today for every property (including BoC variable-rate adjustments)
   const snapshotsById = useMemo(() => {
     const map: Record<string, ReturnType<typeof getMortgageSnapshotAsOf>> = {};
     properties.forEach((p) => {
-      map[p.id] = getMortgageSnapshotAsOf(p);
+      map[p.id] = getMortgageSnapshotAsOf(p, new Date(), rateOptions);
     });
     return map;
-  }, [properties]);
+  }, [properties, rateOptions]);
 
-  const selectedSnapshot = selectedProperty ? snapshotsById[selectedProperty.id] || getMortgageSnapshotAsOf(selectedProperty) : null;
+  const selectedSnapshot = selectedProperty
+    ? snapshotsById[selectedProperty.id] || getMortgageSnapshotAsOf(selectedProperty, new Date(), rateOptions)
+    : null;
 
   // Point-in-time inspected row (defaults to today's month)
   const inspectedRow = useMemo(() => {
@@ -152,8 +180,8 @@ const MortgageAnalyzer: React.FC = () => {
   };
 
   const simulatePrepayment = (property: Property, extraMo: number, lumpSumYr: number) => {
-    const baseSched = buildMortgageAmortizationSchedule(property, 0, 0);
-    const accelSched = buildMortgageAmortizationSchedule(property, extraMo, lumpSumYr);
+    const baseSched = buildMortgageAmortizationSchedule(property, 0, 0, rateOptions);
+    const accelSched = buildMortgageAmortizationSchedule(property, extraMo, lumpSumYr, rateOptions);
     const baseInterest = baseSched.length > 0 ? baseSched[baseSched.length - 1].cumulativeInterest : 0;
     const accelInterest = accelSched.length > 0 ? accelSched[accelSched.length - 1].cumulativeInterest : 0;
     return {
@@ -166,8 +194,8 @@ const MortgageAnalyzer: React.FC = () => {
 
   const getRefinanceRecommendations = (property: Property) => {
     const recommendations: any[] = [];
-    const snap = snapshotsById[property.id] || getMortgageSnapshotAsOf(property);
-    const currentRate = parseFloat(property.interestRate) || 0;
+    const snap = snapshotsById[property.id] || getMortgageSnapshotAsOf(property, new Date(), rateOptions);
+    const currentRate = snap.effectiveInterestRate || parseFloat(property.interestRate) || 0;
     const balance = snap.liveBalance;
     const marketRate = 4.85;
     const renewalDate = new Date(property.renewalDate);
@@ -298,6 +326,8 @@ const MortgageAnalyzer: React.FC = () => {
       renewalDate: new Date(Date.now() + 365 * 5 * 86400000).toISOString().split('T')[0],
       paymentFrequency: 'monthly',
       balanceAsOfDate: '',
+      primeSpread: '',
+      variablePaymentType: 'adjustable',
     });
     setShowAddProperty(true);
   };
@@ -347,6 +377,8 @@ const MortgageAnalyzer: React.FC = () => {
       renewalDate: newProperty.renewalDate || defaultRenewal,
       paymentFrequency: newProperty.paymentFrequency || 'monthly',
       balanceAsOfDate: newProperty.balanceAsOfDate || '',
+      primeSpread: newProperty.primeSpread || '',
+      variablePaymentType: newProperty.variablePaymentType || 'adjustable',
     };
 
     try {
@@ -386,18 +418,21 @@ const MortgageAnalyzer: React.FC = () => {
   const weightedAvgRate =
     totalLiveMortgageBalance > 0
       ? properties.reduce((sum, p) => {
-          const bal = snapshotsById[p.id]?.liveBalance ?? (parseFloat(p.currentBalance) || 0);
-          return sum + (parseFloat(p.interestRate) || 0) * bal;
+          const snap = snapshotsById[p.id];
+          const bal = snap?.liveBalance ?? (parseFloat(p.currentBalance) || 0);
+          const effRate = snap?.effectiveInterestRate ?? (parseFloat(p.interestRate) || 0);
+          return sum + effRate * bal;
         }, 0) / totalLiveMortgageBalance
       : 0;
 
   const exportScheduleCsv = () => {
     if (!selectedProperty || !selectedSnapshot) return;
     const rows = [
-      ['Month #', 'Month', 'Opening Balance', 'Payment', 'Principal', 'Interest', 'Ending Balance', 'Equity', 'LTV %'],
+      ['Month #', 'Month', 'Rate %', 'Opening Balance', 'Payment', 'Principal', 'Interest', 'Ending Balance', 'Equity', 'LTV %'],
       ...selectedSnapshot.schedule.map((r) => [
         r.monthIndex,
         r.label,
+        r.effectiveRate.toFixed(2),
         r.openingBalance.toFixed(2),
         r.payment.toFixed(2),
         r.principalPaid.toFixed(2),
@@ -437,11 +472,12 @@ const MortgageAnalyzer: React.FC = () => {
         accent="blue"
         actions={
           <button
+            type="button"
             onClick={openAddProperty}
-            className="w-full sm:w-auto px-4 py-2.5 bg-blue-600 text-white text-sm rounded-xl font-semibold hover:bg-blue-700 transition-colors shadow-sm flex items-center justify-center gap-2"
+            className="w-full sm:w-auto px-4 py-2 bg-slate-900 dark:bg-blue-600 text-white text-sm rounded-lg font-semibold hover:bg-slate-800 dark:hover:bg-blue-700 transition-colors flex items-center justify-center gap-2"
           >
-            <Home className="w-4 h-4" />
-            Add Property
+            <Home className="w-4 h-4" aria-hidden="true" />
+            <span>Add Property</span>
           </button>
         }
       />
@@ -449,18 +485,162 @@ const MortgageAnalyzer: React.FC = () => {
       {/* Portfolio Summary (Live Amortized Values) */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
         {[
-          { label: 'Portfolio Value', value: formatMoney(totalPortfolioValue, currency), color: 'text-slate-900 dark:text-white' },
+          { label: 'Portfolio Value', value: formatMoney(totalPortfolioValue, currency), color: 'text-slate-900 dark:text-slate-50' },
           { label: 'Live Balance Today', value: formatMoney(totalLiveMortgageBalance, currency), color: 'text-red-600 dark:text-red-400' },
-          { label: 'Live Home Equity', value: formatMoney(totalEquity, currency), color: 'text-emerald-600 dark:text-emerald-400' },
-          { label: 'Avg. Interest Rate', value: `${weightedAvgRate.toFixed(2)}%`, color: 'text-blue-600 dark:text-blue-400' },
-          { label: 'Properties', value: `${properties.length}`, color: 'text-slate-900 dark:text-white' },
+          { label: 'Live Home Equity', value: formatMoney(totalEquity, currency), color: 'text-emerald-700 dark:text-emerald-400' },
+          { label: 'Avg. Interest Rate', value: `${weightedAvgRate.toFixed(2)}%`, color: 'text-blue-700 dark:text-blue-400' },
+          { label: 'Properties', value: `${properties.length}`, color: 'text-slate-900 dark:text-slate-50' },
         ].map((stat) => (
-          <Card key={stat.label}>
-            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">{stat.label}</p>
-            <p className={`text-lg sm:text-xl font-heading font-bold tabular-nums mt-1 ${stat.color}`}>{stat.value}</p>
-          </Card>
+          <div
+            key={stat.label}
+            className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+          >
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{stat.label}</p>
+            <p className={`text-lg sm:text-xl font-heading font-bold tabular-nums mt-1.5 ${stat.color}`}>{stat.value}</p>
+          </div>
         ))}
       </div>
+
+      {/* Bank of Canada Live Rates & Variable-Rate Hike Simulator */}
+      <Card>
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-4 sm:gap-6">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Bank of Canada Policy Rate
+                </span>
+                <span
+                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                    canadaRates.source === 'fallback_cache'
+                      ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                      : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                  }`}
+                >
+                  {canadaRates.source === 'fallback_cache' ? 'Cached' : 'Live BoC API'}
+                </span>
+              </div>
+              <div className="flex items-baseline gap-2 mt-0.5">
+                <span className="text-2xl font-heading font-bold tabular-nums text-slate-900 dark:text-white">
+                  {canadaRates.policyRate.toFixed(2)}%
+                </span>
+                {canadaRates.lastChangeBps !== 0 && (
+                  <span
+                    className={`text-xs font-bold tabular-nums px-1.5 py-0.5 rounded ${
+                      canadaRates.lastChangeBps > 0
+                        ? 'bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                        : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                    }`}
+                  >
+                    {canadaRates.lastChangeBps > 0 ? '+' : ''}
+                    {canadaRates.lastChangeBps} bps
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="h-9 w-px bg-slate-200 dark:bg-slate-800 hidden sm:block" />
+
+            <div>
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 block">
+                Canada Prime Rate
+              </span>
+              <div className="flex items-baseline gap-2 mt-0.5">
+                <span className="text-2xl font-heading font-bold tabular-nums text-blue-600 dark:text-blue-400">
+                  {(canadaRates.primeRate + rateShockBps / 100).toFixed(2)}%
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  as of {formatDateSafe(canadaRates.asOfDate)}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => void refreshCanadaRates(true)}
+              disabled={canadaRatesLoading}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${canadaRatesLoading ? 'animate-spin' : ''}`} />
+              {canadaRatesLoading ? 'Updating...' : 'Refresh BoC Rates'}
+            </button>
+            <button
+              onClick={() => {
+                setApiKeyDraft(ratesApiKey);
+                setShowApiConfig((prev) => !prev);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              API Key
+            </button>
+          </div>
+        </div>
+
+        {/* Variable-Rate Hike Simulator */}
+        <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+              <TrendingUp className="w-3.5 h-3.5 text-red-500" />
+              BoC Rate Hike Stress Test (Applies to Variable &amp; HELOC Loans)
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+              Variable rates automatically track Bank of Canada changes; select a hike below to see payment &amp; balance impact.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[-25, 0, 25, 50, 75, 100, 150].map((bps) => {
+              const active = rateShockBps === bps;
+              const label = bps === 0 ? 'Live (0 bps)' : `${bps > 0 ? '+' : ''}${bps} bps`;
+              return (
+                <button
+                  key={bps}
+                  onClick={() => setRateShockBps(bps)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold tabular-nums transition-all ${
+                    active
+                      ? bps > 0
+                        ? 'bg-red-600 text-white shadow-sm'
+                        : bps < 0
+                        ? 'bg-emerald-600 text-white shadow-sm'
+                        : 'bg-blue-600 text-white shadow-sm'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {showApiConfig && (
+          <div className="mt-4 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 flex flex-col sm:flex-row items-stretch sm:items-end gap-3">
+            <div className="flex-1">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                Optional Rates API Key (Official Bank of Canada Valet API is free &amp; requires no key)
+              </label>
+              <input
+                type="password"
+                placeholder="Optional custom provider API key (leave blank for official BoC Valet API)"
+                value={apiKeyDraft}
+                onChange={(e) => setApiKeyDraft(e.target.value)}
+                className="w-full px-3 py-2 text-xs border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 rounded-lg outline-none focus:ring-2 focus:ring-blue-500/20"
+              />
+            </div>
+            <button
+              onClick={() => {
+                setRatesApiKey(apiKeyDraft);
+                void refreshCanadaRates(true, apiKeyDraft);
+                setShowApiConfig(false);
+              }}
+              className="px-4 py-2 bg-blue-600 text-white text-xs font-semibold rounded-lg hover:bg-blue-700 transition-colors shrink-0"
+            >
+              Save &amp; Sync
+            </button>
+          </div>
+        )}
+      </Card>
 
       {/* Tabs */}
       <SegmentedTabs
@@ -501,18 +681,22 @@ const MortgageAnalyzer: React.FC = () => {
                   >
                     <div className="absolute top-2.5 right-2.5 flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
                       <button
+                        type="button"
                         onClick={(e) => openEditProperty(property, e)}
-                        className="p-1 text-slate-400 hover:text-blue-600 rounded-lg"
+                        className="p-1.5 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 rounded-md transition-colors"
                         title="Edit property"
+                        aria-label={`Edit ${property.name}`}
                       >
-                        <Pencil className="w-3.5 h-3.5" />
+                        <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                       <button
+                        type="button"
                         onClick={(e) => removeProperty(property.id, e)}
-                        className="p-1 text-slate-400 hover:text-red-600 rounded-lg"
+                        className="p-1.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded-md transition-colors"
                         title="Delete property"
+                        aria-label={`Delete ${property.name}`}
                       >
-                        <X className="w-4 h-4" />
+                        <X className="w-4 h-4" aria-hidden="true" />
                       </button>
                     </div>
                     <div className="flex items-start justify-between pr-12">
@@ -538,9 +722,23 @@ const MortgageAnalyzer: React.FC = () => {
                         <span className="font-bold tabular-nums text-slate-900 dark:text-white">{formatMoney(liveBal, currency)}</span>
                       </div>
                       <div>
-                        <span className="text-slate-500 dark:text-slate-400 block">Equity / Rate</span>
+                        <span className="text-slate-500 dark:text-slate-400 block">Equity / Live Rate</span>
                         <span className="font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">{formatMoney(equity, currency)}</span>
-                        <span className="text-slate-400"> · {property.interestRate}%</span>
+                        <span className="text-slate-500 dark:text-slate-300 font-semibold">
+                          {' '}· {(snap ? snap.effectiveInterestRate : parseFloat(property.interestRate) || 0).toFixed(2)}%
+                        </span>
+                        {snap && (property.loanType === 'variable' || property.loanType === 'heloc') && Math.abs(snap.effectiveInterestRate - snap.baseInterestRate) >= 0.01 && (
+                          <span
+                            className={`ml-1 text-[10px] font-bold px-1 py-0.5 rounded ${
+                              snap.effectiveInterestRate > snap.baseInterestRate
+                                ? 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                                : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                            }`}
+                          >
+                            {snap.effectiveInterestRate > snap.baseInterestRate ? '+' : ''}
+                            {(snap.effectiveInterestRate - snap.baseInterestRate).toFixed(2)}% BoC
+                          </span>
+                        )}
                       </div>
                     </div>
                     <div className="mt-2.5">
@@ -646,10 +844,21 @@ const MortgageAnalyzer: React.FC = () => {
                   </div>
                 )}
 
+                {selectedSnapshot.triggerRateWarning && (
+                  <div className="mb-4 p-3.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/70 flex items-start gap-2.5 text-xs text-red-800 dark:text-red-200">
+                    <AlertTriangle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-bold">Trigger Rate Reached:</span> At the adjusted variable rate ({selectedSnapshot.effectiveInterestRate.toFixed(2)}%), monthly interest exceeds the fixed payment. Increase your payment or switch to an adjustable payment to avoid negative amortization.
+                    </div>
+                  </div>
+                )}
+
                 {/* That Month's Payment Split */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
                   <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                    <span className="text-xs text-slate-500 dark:text-slate-400">Payment ({inspectedRow?.label})</span>
+                    <span className="text-xs text-slate-500 dark:text-slate-400">
+                      Payment ({inspectedRow?.label} · {(inspectedRow?.effectiveRate ?? selectedSnapshot.effectiveInterestRate).toFixed(2)}%)
+                    </span>
                     <span className="text-sm font-bold tabular-nums text-slate-900 dark:text-white">
                       {formatMoney(inspectedRow?.payment || 0, currency, 2)}
                     </span>
@@ -688,8 +897,8 @@ const MortgageAnalyzer: React.FC = () => {
 
               {/* Total Home Expenses (Mortgage + Property Tax + Insurance + HOA) */}
               {(() => {
-                const exp = getPropertyMonthlyExpenses(selectedProperty);
-                const portfolioTotalMonthly = properties.reduce((sum, p) => sum + getPropertyMonthlyExpenses(p).totalMonthly, 0);
+                const exp = getPropertyMonthlyExpenses(selectedProperty, rateOptions);
+                const portfolioTotalMonthly = properties.reduce((sum, p) => sum + getPropertyMonthlyExpenses(p, rateOptions).totalMonthly, 0);
                 const items = [
                   { label: 'Mortgage Payment (P&I)', monthly: exp.mortgage, color: 'bg-blue-500' },
                   { label: 'Property Tax', monthly: exp.propertyTax, color: 'bg-amber-500' },
@@ -971,6 +1180,7 @@ const MortgageAnalyzer: React.FC = () => {
                   <thead className="sticky top-0 bg-slate-50 dark:bg-slate-800 z-10">
                     <tr className="border-b border-slate-200 dark:border-slate-700">
                       <th className="py-2.5 px-3 font-semibold text-slate-600 dark:text-slate-300">Month</th>
+                      <th className="py-2.5 px-3 font-semibold text-slate-600 dark:text-slate-300 text-right">Rate</th>
                       <th className="py-2.5 px-3 font-semibold text-slate-600 dark:text-slate-300 text-right">Opening</th>
                       <th className="py-2.5 px-3 font-semibold text-slate-600 dark:text-slate-300 text-right">Payment</th>
                       <th className="py-2.5 px-3 font-semibold text-emerald-600 dark:text-emerald-400 text-right">Principal</th>
@@ -999,6 +1209,7 @@ const MortgageAnalyzer: React.FC = () => {
                               </span>
                             )}
                           </td>
+                          <td className="py-2 px-3 text-right text-slate-600 dark:text-slate-300">{row.effectiveRate.toFixed(2)}%</td>
                           <td className="py-2 px-3 text-right text-slate-600 dark:text-slate-400">{formatMoney(row.openingBalance, currency)}</td>
                           <td className="py-2 px-3 text-right text-slate-900 dark:text-white">{formatMoney(row.payment, currency, 2)}</td>
                           <td className="py-2 px-3 text-right text-emerald-700 dark:text-emerald-400">{formatMoney(row.principalPaid, currency, 2)}</td>
@@ -1016,6 +1227,46 @@ const MortgageAnalyzer: React.FC = () => {
 
           {activeTab === 'forecast' && (
             <>
+              <Card
+                title="Bank of Canada Rate Decisions History"
+                subtitle={`Official BoC Policy Rate (V39079) & Prime Rate (V80691311) — ${canadaRates.source === 'fallback_cache' ? 'Cached history' : 'Live from Bank of Canada'}`}
+              >
+                <div className="overflow-x-auto max-h-72 overflow-y-auto">
+                  <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                    <thead className="sticky top-0 bg-slate-50 dark:bg-slate-800">
+                      <tr className="border-b border-slate-200 dark:border-slate-700">
+                        <th className="py-2 px-3 font-semibold text-slate-600 dark:text-slate-300">Decision Date</th>
+                        <th className="py-2 px-3 font-semibold text-slate-600 dark:text-slate-300 text-right">Change</th>
+                        <th className="py-2 px-3 font-semibold text-slate-600 dark:text-slate-300 text-right">BoC Policy Rate</th>
+                        <th className="py-2 px-3 font-semibold text-slate-600 dark:text-slate-300 text-right">Prime Rate</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800 tabular-nums">
+                      {[...canadaRates.rateChanges].reverse().map((ev, idx) => (
+                        <tr key={`${ev.date}-${idx}`} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                          <td className="py-2 px-3 text-slate-700 dark:text-slate-200">{formatDateSafe(ev.date)}</td>
+                          <td className="py-2 px-3 text-right">
+                            <span
+                              className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                                ev.changeBps > 0
+                                  ? 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                                  : ev.changeBps < 0
+                                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                  : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                              }`}
+                            >
+                              {ev.changeBps > 0 ? `+${ev.changeBps} bps (Hike)` : ev.changeBps < 0 ? `${ev.changeBps} bps (Cut)` : 'Hold'}
+                            </span>
+                          </td>
+                          <td className="py-2 px-3 text-right font-semibold text-slate-900 dark:text-white">{ev.policyRate.toFixed(2)}%</td>
+                          <td className="py-2 px-3 text-right font-semibold text-blue-600 dark:text-blue-400">{ev.primeRate.toFixed(2)}%</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </Card>
+
               <Card title="Interest Rate Forecast" subtitle="Illustrative Bank of Canada projections">
                 <div className="h-64">
                   <ResponsiveContainer width="100%" height="100%">
@@ -1207,10 +1458,40 @@ const MortgageAnalyzer: React.FC = () => {
               className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
             >
               <option value="fixed">Fixed Rate (Semi-Annual)</option>
-              <option value="variable">Variable Rate (Monthly)</option>
-              <option value="heloc">HELOC</option>
+              <option value="variable">Variable Rate (Tracks BoC Prime)</option>
+              <option value="heloc">HELOC (Tracks BoC Prime)</option>
             </select>
           </div>
+          {(newProperty.loanType === 'variable' || newProperty.loanType === 'heloc') && (
+            <>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Prime Spread (%) <span className="text-xs text-slate-400">e.g. -0.85 or +0.50</span>
+                </label>
+                <input
+                  type="number"
+                  step="0.05"
+                  placeholder="Optional (leave blank to track BoC deltas)"
+                  value={newProperty.primeSpread || ''}
+                  onChange={(e) => setNewProperty({ ...newProperty, primeSpread: e.target.value })}
+                  className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Variable Payment Behavior
+                </label>
+                <select
+                  value={newProperty.variablePaymentType || 'adjustable'}
+                  onChange={(e) => setNewProperty({ ...newProperty, variablePaymentType: e.target.value as any })}
+                  className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+                >
+                  <option value="adjustable">Adjustable Payment (Changes with BoC hikes)</option>
+                  <option value="static">Fixed Payment (Trigger-rate alert on hikes)</option>
+                </select>
+              </div>
+            </>
+          )}
           <div>
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Payment Frequency</label>
             <select

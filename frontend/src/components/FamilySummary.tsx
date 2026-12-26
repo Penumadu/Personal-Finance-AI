@@ -39,7 +39,11 @@ const FamilySummary: React.FC<FamilySummaryProps> = ({ onNavigate }) => {
     investments,
     goals,
     preferences,
+    canadaRates,
+    rateShockBps,
   } = useFinance();
+
+  const rateOptions = useMemo(() => ({ bocRates: canadaRates, rateShockBps }), [canadaRates, rateShockBps]);
 
   const currency = preferences.currency;
   const liquidSavings = useMemo(
@@ -59,13 +63,14 @@ const FamilySummary: React.FC<FamilySummaryProps> = ({ onNavigate }) => {
         effectiveTaxRate: preferences.effectiveTaxRate,
         useNetIncome: preferences.useNetIncome,
         liquidSavings,
+        rateOptions,
       }),
-    [income, mortgages, recurringBills, transactions, debts, creditCards, preferences.effectiveTaxRate, preferences.useNetIncome, liquidSavings]
+    [income, mortgages, recurringBills, transactions, debts, creditCards, preferences.effectiveTaxRate, preferences.useNetIncome, liquidSavings, rateOptions]
   );
 
   const mortgageSnapshots = useMemo(
-    () => mortgages.map((m) => ({ mortgage: m, snap: getMortgageSnapshotAsOf(m), expenses: getPropertyMonthlyExpenses(m) })),
-    [mortgages]
+    () => mortgages.map((m) => ({ mortgage: m, snap: getMortgageSnapshotAsOf(m, new Date(), rateOptions), expenses: getPropertyMonthlyExpenses(m, rateOptions) })),
+    [mortgages, rateOptions]
   );
 
   const totalInvestments = investments.reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
