@@ -731,6 +731,76 @@ const DebtPayoffPlanner: React.FC<DebtPayoffPlannerProps> = ({ initialTab = 'pay
                 )}
               </div>
             </Card>
+
+            <Card
+              title={`Credit Cards (${creditCards.length})`}
+              subtitle="Edit or delete tracked credit cards — totals sync automatically with Payoff Simulator and Dashboard"
+              headerAction={
+                <button
+                  type="button"
+                  onClick={openAddCard}
+                  className="px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors inline-flex items-center gap-1.5"
+                >
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Add Credit Card
+                </button>
+              }
+            >
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {creditCards.map((card) => {
+                  const limit = Math.max(0, parseFloat(card.credit_limit) || 0);
+                  const bal = Math.max(0, parseFloat(card.balance) || 0);
+                  const util = limit > 0 ? (bal / limit) * 100 : 0;
+                  return (
+                    <div
+                      key={card.id}
+                      className="p-4 rounded-2xl bg-[#F4F6F9]/80 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800 space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <p className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                              {card.card_name}
+                            </p>
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-50 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300">
+                              Credit Card
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                            {card.apr}% APR · Limit {formatMoney(limit, currency)} ({util.toFixed(0)}% used)
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => openEditCard(card)}
+                            className="p-1.5 text-slate-400 hover:text-indigo-600 rounded-lg"
+                            aria-label={`Edit ${card.card_name}`}
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleRemoveCard(card.id)}
+                            className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg"
+                            aria-label={`Delete ${card.card_name}`}
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                      <p className="text-xl font-heading font-bold tabular-nums text-slate-900 dark:text-white">
+                        {formatMoney(bal, currency)}
+                      </p>
+                    </div>
+                  );
+                })}
+                {creditCards.length === 0 && (
+                  <p className="md:col-span-2 text-sm text-slate-500 dark:text-slate-400 text-center py-6">
+                    No credit cards added yet.
+                  </p>
+                )}
+              </div>
+            </Card>
           </div>
         );
       })()}
