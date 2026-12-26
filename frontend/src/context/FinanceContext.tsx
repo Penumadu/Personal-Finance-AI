@@ -214,6 +214,8 @@ interface FinanceContextType {
   updateRecurringBill: (id: string, item: Omit<RecurringBillItem, 'id'>) => Promise<void>;
   removeRecurringBill: (id: string) => Promise<void>;
   updateBudgetLimit: (category: string, limit: string) => Promise<void>;
+  addBudgetCategory: (category: string, limit: string) => Promise<void>;
+  removeBudgetCategory: (category: string) => Promise<void>;
   addGoal: (goal: Omit<FinancialGoalItem, 'id'>) => Promise<void>;
   updateGoal: (id: string, goal: Omit<FinancialGoalItem, 'id'>) => Promise<void>;
   removeGoal: (id: string) => Promise<void>;
@@ -648,7 +650,26 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, [isGuest]);
 
   const updateBudgetLimit = useCallback(async (category: string, limit: string) => {
-    const next = budgets.map((b) => (b.category === category ? { ...b, limit } : b));
+    const exists = budgets.some((b) => b.category === category);
+    const next = exists
+      ? budgets.map((b) => (b.category === category ? { ...b, limit } : b))
+      : [...budgets, { category, limit }];
+    setBudgets(next);
+    if (isGuest) {
+      localStorage.setItem(STORAGE_KEYS.budgets, JSON.stringify(next));
+    } else {
+      await setDoc(doc(db!, 'budgets', user!.uid), { limits: next }, { merge: true });
+    }
+  }, [budgets, isGuest, user]);
+
+  const addBudgetCategory = useCallback(async (category: string, limit: string) => {
+    const trimmed = category.trim();
+    if (!trimmed) return;
+    await updateBudgetLimit(trimmed, limit);
+  }, [updateBudgetLimit]);
+
+  const removeBudgetCategory = useCallback(async (category: string) => {
+    const next = budgets.filter((b) => b.category !== category);
     setBudgets(next);
     if (isGuest) {
       localStorage.setItem(STORAGE_KEYS.budgets, JSON.stringify(next));
@@ -896,6 +917,8 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         updateRecurringBill,
         removeRecurringBill,
         updateBudgetLimit,
+        addBudgetCategory,
+        removeBudgetCategory,
         addGoal,
         updateGoal,
         removeGoal,

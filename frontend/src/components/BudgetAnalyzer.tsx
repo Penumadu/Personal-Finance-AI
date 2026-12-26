@@ -148,7 +148,12 @@ const BudgetAnalyzer: React.FC = () => {
     updateRecurringBill,
     removeRecurringBill,
     updateBudgetLimit,
+    addBudgetCategory,
+    removeBudgetCategory,
   } = useFinance();
+
+  const [newBudgetCat, setNewBudgetCat] = useState('');
+  const [newBudgetLimit, setNewBudgetLimit] = useState('');
 
   const currency = preferences.currency;
   const currentMonthKey = getYearMonthKey();
@@ -315,9 +320,31 @@ const BudgetAnalyzer: React.FC = () => {
   const saveLimit = async (category: string) => {
     setEditingCategory(null);
     try {
-      await updateBudgetLimit(category, editLimitValue);
+      await updateBudgetLimit(category, editLimitValue || '0');
     } catch (error) {
       console.error('Error saving budget:', error);
+    }
+  };
+
+  const handleDeleteBudgetCategory = async (category: string) => {
+    if (!confirm(`Delete budget limit for "${category}"?`)) return;
+    if (editingCategory === category) setEditingCategory(null);
+    try {
+      await removeBudgetCategory(category);
+    } catch (error) {
+      console.error('Error deleting budget:', error);
+    }
+  };
+
+  const handleAddBudgetCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newBudgetCat.trim()) return;
+    try {
+      await addBudgetCategory(newBudgetCat.trim(), newBudgetLimit || '500');
+      setNewBudgetCat('');
+      setNewBudgetLimit('');
+    } catch (error) {
+      console.error('Error adding budget category:', error);
     }
   };
 
@@ -852,7 +879,45 @@ const BudgetAnalyzer: React.FC = () => {
       })()}
 
       {activeTab === 'budgets' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="space-y-4">
+          <form
+            onSubmit={handleAddBudgetCategory}
+            className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 flex flex-col sm:flex-row items-stretch sm:items-end gap-3"
+          >
+            <div className="flex-1">
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                Category Name
+              </label>
+              <input
+                type="text"
+                placeholder="e.g., Dining Out or Travel"
+                value={newBudgetCat}
+                onChange={(e) => setNewBudgetCat(e.target.value)}
+                className="w-full px-3.5 py-2 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+              />
+            </div>
+            <div className="w-full sm:w-44">
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                Monthly Limit
+              </label>
+              <input
+                type="number"
+                min={0}
+                placeholder="500"
+                value={newBudgetLimit}
+                onChange={(e) => setNewBudgetLimit(e.target.value)}
+                className="w-full px-3.5 py-2 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+              />
+            </div>
+            <button
+              type="submit"
+              className="px-4 py-2 bg-slate-900 dark:bg-emerald-600 text-white text-sm font-semibold rounded-xl hover:opacity-95 transition-opacity inline-flex items-center justify-center gap-1.5 shrink-0"
+            >
+              <Plus className="w-4 h-4" /> Add Limit
+            </button>
+          </form>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {budgets.map((budget) => {
             const txSpent = monthTransactions
               .filter((tx) => tx.category === budget.category)
@@ -867,34 +932,72 @@ const BudgetAnalyzer: React.FC = () => {
 
             return (
               <Card key={budget.category} className={isOver ? 'border-red-300 dark:border-red-800' : ''}>
-                <div className="flex justify-between items-start mb-2">
-                  <div className="flex items-center gap-2">
-                    <Tag className={`w-4 h-4 ${isOver ? 'text-red-500' : 'text-slate-400'}`} />
-                    <h3 className="font-semibold text-slate-900 dark:text-white">{budget.category}</h3>
+                <div className="flex justify-between items-start gap-2 mb-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Tag className={`w-4 h-4 shrink-0 ${isOver ? 'text-red-500' : 'text-slate-400'}`} />
+                    <h3 className="font-semibold text-slate-900 dark:text-white truncate">{budget.category}</h3>
                   </div>
                   {editingCategory === budget.category ? (
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5 shrink-0">
                       <input
                         type="number"
+                        min={0}
                         value={editLimitValue}
                         onChange={(e) => setEditLimitValue(e.target.value)}
-                        className="w-20 px-2 py-1 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 rounded"
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') void saveLimit(budget.category);
+                          if (e.key === 'Escape') setEditingCategory(null);
+                        }}
+                        className="w-20 px-2 py-1 text-sm border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-lg outline-none"
                         autoFocus
                       />
-                      <button onClick={() => saveLimit(budget.category)} className="text-emerald-600 text-xs font-semibold hover:underline">
+                      <button
+                        type="button"
+                        onClick={() => void saveLimit(budget.category)}
+                        className="text-emerald-600 dark:text-emerald-400 text-xs font-semibold hover:underline"
+                      >
                         Save
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingCategory(null)}
+                        className="text-slate-400 hover:text-slate-600 text-xs font-semibold"
+                      >
+                        Cancel
                       </button>
                     </div>
                   ) : (
-                    <button
-                      onClick={() => {
-                        setEditingCategory(budget.category);
-                        setEditLimitValue(budget.limit);
-                      }}
-                      className="text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-blue-600 tabular-nums"
-                    >
-                      Limit: {formatMoney(limit, currency)}
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingCategory(budget.category);
+                          setEditLimitValue(budget.limit);
+                        }}
+                        className="text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-blue-600 tabular-nums mr-1"
+                      >
+                        Limit: {formatMoney(limit, currency)}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingCategory(budget.category);
+                          setEditLimitValue(budget.limit);
+                        }}
+                        className="p-1 text-slate-400 hover:text-blue-600 rounded"
+                        aria-label={`Edit ${budget.category} limit`}
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteBudgetCategory(budget.category)}
+                        className="p-1 text-slate-400 hover:text-red-600 rounded"
+                        aria-label={`Delete ${budget.category} limit`}
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
                   )}
                 </div>
                 <div className="flex items-end gap-1.5 mb-2">
@@ -920,6 +1023,7 @@ const BudgetAnalyzer: React.FC = () => {
               </Card>
             );
           })}
+          </div>
         </div>
       )}
 
