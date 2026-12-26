@@ -170,27 +170,45 @@ assert.equal(mixedIncomeCF.netMonthlyIncome, 7400, 'After-tax ($6000) + Pre-tax 
 assert.equal(mixedIncomeCF.estimatedMonthlyTax, 600, 'Only pre-tax source should have $600 tax deducted');
 assert.equal(mixedIncomeCF.monthlySurplusAmount, 5400);
 
-// 11. Household home carrying cost basis (Mortgages + Tax/Insurance/HOA vs Rental Income)
+// 11. Household home carrying cost basis (Primary vs Rental + Rental Income)
 const homeCarrying = getHouseholdHomeCarryingCost(
   [
     {
       ...mortgage,
+      id: 'm-primary',
+      name: 'Primary Residence',
+      propertyUse: 'primary',
       monthlyPayment: '3000',
       propertyTaxAnnual: '4800', // $400/mo
       homeInsuranceMonthly: '150',
       hoaMonthly: '250',
     },
+    {
+      ...mortgage,
+      id: 'm-rental',
+      name: 'Rental Condo',
+      propertyUse: 'rental',
+      monthlyPayment: '1500',
+      propertyTaxAnnual: '2400', // $200/mo
+      homeInsuranceMonthly: '100',
+      hoaMonthly: '200',
+    },
   ],
   [
-    { id: 'rent-1', source_type: 'rental', source_name: 'Basement Suite', amount: '1800', frequency: 'monthly', taxType: 'after_tax', taxRate: '0' },
+    { id: 'rent-1', source_type: 'rental', source_name: 'Rental Condo Rent', amount: '2400', frequency: 'monthly', taxType: 'after_tax', taxRate: '0' },
   ],
   25,
   true
 );
-assert.equal(homeCarrying.mortgagePI, 3000);
-assert.equal(homeCarrying.otherHomeExpensesMonthly, 800, 'Tax ($400) + Ins ($150) + HOA ($250) = $800');
-assert.equal(homeCarrying.grossCarryingCostMonthly, 3800);
-assert.equal(homeCarrying.rentalIncomeMonthly, 1800);
-assert.equal(homeCarrying.netCarryingCostMonthly, 2000, 'Gross $3800 - Rent $1800 = $2000 net cost basis');
+assert.equal(homeCarrying.mortgagePI, 4500);
+assert.equal(homeCarrying.otherHomeExpensesMonthly, 1300);
+assert.equal(homeCarrying.grossCarryingCostMonthly, 5800);
+assert.equal(homeCarrying.rentalIncomeMonthly, 2400);
+assert.equal(homeCarrying.netCarryingCostMonthly, 3400, 'Gross $5800 - Rent $2400 = $3400 net cost basis');
+assert.equal(homeCarrying.primary.count, 1);
+assert.equal(homeCarrying.primary.grossCostMonthly, 3800);
+assert.equal(homeCarrying.rental.count, 1);
+assert.equal(homeCarrying.rental.grossCostMonthly, 2000);
+assert.equal(homeCarrying.rental.netCashFlowMonthly, 400, 'Rent $2400 - Rental Cost $2000 = +$400/mo net rental cash flow');
 
 console.log('ALL FINANCE MATH TESTS PASSED (11/11)');

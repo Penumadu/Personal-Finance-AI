@@ -450,7 +450,9 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
               {formatMoney(totalLiveMortgageBalance, currency)}
             </p>
             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 truncate tabular-nums">
-              {mortgageSnaps.length > 0
+              {homeCarrying.rental.count > 0
+                ? `Primary ${formatMoney(homeCarrying.primary.totalBalance, currency)} · Rental ${formatMoney(homeCarrying.rental.totalBalance, currency)}`
+                : mortgageSnaps.length > 0
                 ? mortgageSnaps.map((x) => `${x.m.name}: ${formatMoney(x.snap.liveBalance, currency)}`).join(' · ')
                 : 'No active mortgages'}
             </p>
@@ -617,6 +619,33 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
               Gross {formatMoney(homeCarrying.grossCarryingCostMonthly, currency)} · True cost after equity:{' '}
               {formatMoney(homeCarrying.economicCostMonthly, currency)}/mo
             </p>
+          </div>
+        </div>
+
+        {/* Primary vs Rental Split */}
+        <div className="mt-3.5 pt-3.5 border-t border-slate-100 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div className="p-3 rounded-xl bg-[#F4F6F9]/80 dark:bg-slate-800/40 flex items-center justify-between gap-2 tabular-nums">
+            <span className="font-semibold text-slate-700 dark:text-slate-200">
+              Primary Home ({homeCarrying.primary.count})
+            </span>
+            <span className="font-bold text-slate-900 dark:text-white">
+              {formatMoney(homeCarrying.primary.grossCostMonthly, currency)}/mo
+            </span>
+          </div>
+          <div className="p-3 rounded-xl bg-[#F4F6F9]/80 dark:bg-slate-800/40 flex items-center justify-between gap-2 tabular-nums">
+            <span className="font-semibold text-slate-700 dark:text-slate-200">
+              Rental ({homeCarrying.rental.count}) · Net Cash Flow
+            </span>
+            <span
+              className={`font-bold ${
+                homeCarrying.rental.netCashFlowMonthly >= 0
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-red-600 dark:text-red-400'
+              }`}
+            >
+              {homeCarrying.rental.netCashFlowMonthly >= 0 ? '+' : ''}
+              {formatMoney(homeCarrying.rental.netCashFlowMonthly, currency)}/mo
+            </span>
           </div>
         </div>
       </Card>

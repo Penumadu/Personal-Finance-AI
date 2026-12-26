@@ -1208,6 +1208,16 @@ export function parseCsvRecords(text: string): TransactionItem[] {
   return txs;
 }
 
+export interface PropertyUseBreakdown {
+  count: number;
+  totalBalance: number;
+  mortgagePI: number;
+  otherExpenses: number;
+  grossCostMonthly: number;
+  principalBuiltMonthly: number;
+  interestCostMonthly: number;
+}
+
 export interface HouseholdHomeCarryingCost {
   propertyCount: number;
   mortgagePI: number;
@@ -1222,11 +1232,28 @@ export interface HouseholdHomeCarryingCost {
   rentalStreams: { id: string; name: string; monthlyAmount: number }[];
   netCarryingCostMonthly: number;
   economicCostMonthly: number;
+  primary: PropertyUseBreakdown;
+  rental: PropertyUseBreakdown & {
+    rentalIncomeMonthly: number;
+    netCashFlowMonthly: number;
+  };
+}
+
+export function getPropertyUse(m: MortgageItem): 'primary' | 'rental' {
+  if (m.propertyUse === 'rental' || m.propertyUse === 'primary') {
+    return m.propertyUse;
+  }
+  const label = `${m.name || ''} ${m.address || ''}`.toLowerCase();
+  if (label.includes('rental') || label.includes('investment') || label.includes('tenant')) {
+    return 'rental';
+  }
+  return 'primary';
 }
 
 /**
  * Computes the household's monthly cost basis for carrying all homes:
- * Mortgage P&I + Other Home Expenses (Property Tax, Insurance, HOA) minus Rental Income.
+ * Mortgage P&I + Other Home Expenses (Property Tax, Insurance, HOA) minus Rental Income,
+ * plus separate Primary Residence vs. Rental Property breakdowns.
  */
 export function getHouseholdHomeCarryingCost(
   mortgages: MortgageItem[],
@@ -1242,15 +1269,46 @@ export function getHouseholdHomeCarryingCost(
   let insuranceMonthly = 0;
   let hoaMonthly = 0;
 
+  const primary: PropertyUseBreakdown = {
+    count: 0,
+    totalBalance: 0,
+    mortgagePI: 0,
+    otherExpenses: 0,
+    grossCostMonthly: 0,
+    principalBuiltMonthly: 0,
+    interestCostMonthly: 0,
+  };
+
+  const rentalBase: PropertyUseBreakdown = {
+    count: 0,
+    totalBalance: 0,
+    mortgagePI: 0,
+    otherExpenses: 0,
+    grossCostMonthly: 0,
+    principalBuiltMonthly: 0,
+    interestCostMonthly: 0,
+  };
+
   for (const m of mortgages) {
     const exp = getPropertyMonthlyExpenses(m, rateOptions);
     const snap = getMortgageSnapshotAsOf(m, new Date(), rateOptions);
+    const otherExp = exp.propertyTax + exp.insurance + exp.hoa;
+
     mortgagePI += exp.mortgage;
     propertyTaxMonthly += exp.propertyTax;
     insuranceMonthly += exp.insurance;
     hoaMonthly += exp.hoa;
     principalBuiltMonthly += snap.currentMonthPrincipal;
     interestCostMonthly += snap.currentMonthInterest;
+
+    const bucket = getPropertyUse(m) === 'rental' ? rentalBase : primary;
+    bucket.count += 1;
+    bucket.totalBalance += snap.liveBalance;
+    bucket.mortgagePI += exp.mortgage;
+    bucket.otherExpenses += otherExp;
+    bucket.grossCostMonthly += exp.mortgage + otherExp;
+    bucket.principalBuiltMonthly += snap.currentMonthPrincipal;
+    bucket.interestCostMonthly += snap.currentMonthInterest;
   }
 
   const otherHomeExpensesMonthly = propertyTaxMonthly + insuranceMonthly + hoaMonthly;
@@ -1285,5 +1343,11 @@ export function getHouseholdHomeCarryingCost(
     rentalStreams,
     netCarryingCostMonthly,
     economicCostMonthly,
+    primary,
+    rental: {
+      ...rentalBase,
+      rentalIncomeMonthly,
+      netCashFlowMonthly: rentalIncomeMonthly - rentalBase.grossCostMonthly,
+    },
   };
 }

@@ -81,6 +81,7 @@ export interface MortgageItem {
   balanceAsOfDate?: string;
   primeSpread?: string;
   variablePaymentType?: 'adjustable' | 'static';
+  propertyUse?: 'primary' | 'rental';
 }
 
 export interface RecurringBillItem {

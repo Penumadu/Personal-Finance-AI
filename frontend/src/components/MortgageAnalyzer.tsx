@@ -42,6 +42,7 @@ import {
   getMortgageSnapshotAsOf,
   buildMortgageAmortizationSchedule,
   getHouseholdHomeCarryingCost,
+  getPropertyUse,
   formatMoney,
   formatDateSafe,
   getYearMonthKey,
@@ -332,6 +333,7 @@ const MortgageAnalyzer: React.FC = () => {
       balanceAsOfDate: '',
       primeSpread: '',
       variablePaymentType: 'adjustable',
+      propertyUse: 'primary',
     });
     setShowAddProperty(true);
   };
@@ -383,6 +385,7 @@ const MortgageAnalyzer: React.FC = () => {
       balanceAsOfDate: newProperty.balanceAsOfDate || '',
       primeSpread: newProperty.primeSpread || '',
       variablePaymentType: newProperty.variablePaymentType || 'adjustable',
+      propertyUse: newProperty.propertyUse || 'primary',
     };
 
     try {
@@ -686,6 +689,56 @@ const MortgageAnalyzer: React.FC = () => {
             </p>
           </div>
         </div>
+
+        {/* Primary Residence vs Rental Property Split */}
+        <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-3">
+            <div>
+              <span className="inline-block text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
+                Primary Residence ({homeCarrying.primary.count})
+              </span>
+              <p className="text-xs text-slate-600 dark:text-slate-300 mt-1.5 tabular-nums">
+                Balance {formatMoney(homeCarrying.primary.totalBalance, currency)} · P&amp;I{' '}
+                {formatMoney(homeCarrying.primary.mortgagePI, currency)} + Expenses{' '}
+                {formatMoney(homeCarrying.primary.otherExpenses, currency)}
+              </p>
+            </div>
+            <div className="text-right shrink-0 tabular-nums">
+              <p className="text-sm font-bold text-slate-900 dark:text-white">
+                {formatMoney(homeCarrying.primary.grossCostMonthly, currency)}/mo
+              </p>
+              <p className="text-[10px] text-emerald-600 dark:text-emerald-400">
+                +{formatMoney(homeCarrying.primary.principalBuiltMonthly, currency)} equity/mo
+              </p>
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-3">
+            <div>
+              <span className="inline-block text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                Rental Properties ({homeCarrying.rental.count})
+              </span>
+              <p className="text-xs text-slate-600 dark:text-slate-300 mt-1.5 tabular-nums">
+                Rent +{formatMoney(homeCarrying.rental.rentalIncomeMonthly, currency)} vs Cost{' '}
+                {formatMoney(homeCarrying.rental.grossCostMonthly, currency)} · Bal{' '}
+                {formatMoney(homeCarrying.rental.totalBalance, currency)}
+              </p>
+            </div>
+            <div className="text-right shrink-0 tabular-nums">
+              <p
+                className={`text-sm font-bold ${
+                  homeCarrying.rental.netCashFlowMonthly >= 0
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-red-600 dark:text-red-400'
+                }`}
+              >
+                {homeCarrying.rental.netCashFlowMonthly >= 0 ? '+' : ''}
+                {formatMoney(homeCarrying.rental.netCashFlowMonthly, currency)}/mo
+              </p>
+              <p className="text-[10px] text-slate-500 dark:text-slate-400">Net Rental Cash Flow</p>
+            </div>
+          </div>
+        </div>
       </Card>
 
       {/* Bank of Canada Live Rates & Variable-Rate Hike Simulator */}
@@ -891,17 +944,28 @@ const MortgageAnalyzer: React.FC = () => {
                         <h4 className="font-semibold text-slate-900 dark:text-white">{property.name}</h4>
                         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{property.address}</p>
                       </div>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                          property.loanType === 'fixed'
-                            ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
-                            : property.loanType === 'variable'
-                            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                            : 'bg-purple-100 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300'
-                        }`}
-                      >
-                        {property.loanType}
-                      </span>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                            getPropertyUse(property) === 'rental'
+                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                              : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                          }`}
+                        >
+                          {getPropertyUse(property)}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                            property.loanType === 'fixed'
+                              ? 'bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+                              : property.loanType === 'variable'
+                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                              : 'bg-purple-100 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300'
+                          }`}
+                        >
+                          {property.loanType}
+                        </span>
+                      </div>
                     </div>
                     <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
                       <div>
@@ -1553,6 +1617,30 @@ const MortgageAnalyzer: React.FC = () => {
         }
       >
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="sm:col-span-2">
+            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+              Property Classification (Primary vs. Rental)
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              {(['primary', 'rental'] as const).map((useType) => {
+                const active = (newProperty.propertyUse || 'primary') === useType;
+                return (
+                  <button
+                    key={useType}
+                    type="button"
+                    onClick={() => setNewProperty({ ...newProperty, propertyUse: useType })}
+                    className={`px-3.5 py-2.5 rounded-xl text-sm font-semibold border transition-colors ${
+                      active
+                        ? 'border-blue-600 bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300'
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {useType === 'primary' ? 'Primary Residence' : 'Rental / Investment Property'}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           <div>
             <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Property Name *</label>
             <input
