@@ -6,6 +6,7 @@ import {
   getMortgageSnapshotAsOf,
   calculateFamilyCashFlow,
   getEffectiveVariableRateInfo,
+  getHouseholdHomeCarryingCost,
 } from './financeMath.ts';
 import { getFallbackBocRates } from './bocRates.ts';
 
@@ -169,4 +170,27 @@ assert.equal(mixedIncomeCF.netMonthlyIncome, 7400, 'After-tax ($6000) + Pre-tax 
 assert.equal(mixedIncomeCF.estimatedMonthlyTax, 600, 'Only pre-tax source should have $600 tax deducted');
 assert.equal(mixedIncomeCF.monthlySurplusAmount, 5400);
 
-console.log('ALL FINANCE MATH TESTS PASSED (10/10)');
+// 11. Household home carrying cost basis (Mortgages + Tax/Insurance/HOA vs Rental Income)
+const homeCarrying = getHouseholdHomeCarryingCost(
+  [
+    {
+      ...mortgage,
+      monthlyPayment: '3000',
+      propertyTaxAnnual: '4800', // $400/mo
+      homeInsuranceMonthly: '150',
+      hoaMonthly: '250',
+    },
+  ],
+  [
+    { id: 'rent-1', source_type: 'rental', source_name: 'Basement Suite', amount: '1800', frequency: 'monthly', taxType: 'after_tax', taxRate: '0' },
+  ],
+  25,
+  true
+);
+assert.equal(homeCarrying.mortgagePI, 3000);
+assert.equal(homeCarrying.otherHomeExpensesMonthly, 800, 'Tax ($400) + Ins ($150) + HOA ($250) = $800');
+assert.equal(homeCarrying.grossCarryingCostMonthly, 3800);
+assert.equal(homeCarrying.rentalIncomeMonthly, 1800);
+assert.equal(homeCarrying.netCarryingCostMonthly, 2000, 'Gross $3800 - Rent $1800 = $2000 net cost basis');
+
+console.log('ALL FINANCE MATH TESTS PASSED (11/11)');

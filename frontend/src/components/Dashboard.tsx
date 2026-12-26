@@ -41,6 +41,7 @@ import {
   getUpcomingRecurringBills,
   getUpcomingMortgageRenewals,
   buildTwelveMonthProjection,
+  getHouseholdHomeCarryingCost,
   formatMoney,
 } from '../lib/financeMath';
 import type { Page } from '../types';
@@ -231,6 +232,19 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
   const upcomingRenewals = useMemo(
     () => getUpcomingMortgageRenewals(mortgages, rateOptions),
     [mortgages, rateOptions]
+  );
+
+  // Home carrying cost basis (Mortgages + Tax/Insurance/HOA vs Rental Income)
+  const homeCarrying = useMemo(
+    () =>
+      getHouseholdHomeCarryingCost(
+        mortgages,
+        income,
+        preferences.effectiveTaxRate,
+        preferences.useNetIncome,
+        rateOptions
+      ),
+    [mortgages, income, preferences.effectiveTaxRate, preferences.useNetIncome, rateOptions]
   );
 
   return (
@@ -506,6 +520,102 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
             <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 truncate tabular-nums">
               Mortgages {totalDebts > 0 ? ((totalLiveMortgageBalance / totalDebts) * 100).toFixed(0) : 0}% · Other{' '}
               {totalDebts > 0 ? (((totalLoansBalance + totalCreditBalance) / totalDebts) * 100).toFixed(0) : 0}%
+            </p>
+          </div>
+        </div>
+      </Card>
+
+      {/* Home Carrying Cost Basis vs Rental Income */}
+      <Card
+        title="Monthly Cost Basis for Carrying Homes"
+        subtitle="Total mortgages & home expenses (tax, insurance, HOA) offset by incoming rental income"
+        headerAction={
+          <div className="flex items-center gap-2">
+            <span
+              className={`text-xs font-bold px-3 py-1 rounded-full tabular-nums ${
+                homeCarrying.netCarryingCostMonthly <= 0
+                  ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+              }`}
+            >
+              {homeCarrying.netCarryingCostMonthly <= 0 ? 'Net Surplus: +' : 'Net Cost Basis: '}
+              {formatMoney(Math.abs(homeCarrying.netCarryingCostMonthly), currency)}/mo
+            </span>
+          </div>
+        }
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <button
+            type="button"
+            onClick={() => onNavigate?.('mortgage')}
+            className="p-4 rounded-2xl border border-indigo-100 dark:border-indigo-900/50 bg-indigo-50/50 dark:bg-indigo-950/25 text-left hover:shadow-sm transition-all"
+          >
+            <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 block">
+              Total Mortgage P&amp;I
+            </span>
+            <p className="text-xl font-heading font-bold tabular-nums text-slate-900 dark:text-white mt-2">
+              {formatMoney(homeCarrying.mortgagePI, currency)}
+              <span className="text-xs font-normal text-slate-500 dark:text-slate-400">/mo</span>
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+              Interest {formatMoney(homeCarrying.interestCostMonthly, currency)} · Principal +{formatMoney(homeCarrying.principalBuiltMonthly, currency)}
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate?.('mortgage')}
+            className="p-4 rounded-2xl border border-amber-100 dark:border-amber-900/50 bg-amber-50/50 dark:bg-amber-950/25 text-left hover:shadow-sm transition-all"
+          >
+            <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 block">
+              Other Home Expenses
+            </span>
+            <p className="text-xl font-heading font-bold tabular-nums text-slate-900 dark:text-white mt-2">
+              {formatMoney(homeCarrying.otherHomeExpensesMonthly, currency)}
+              <span className="text-xs font-normal text-slate-500 dark:text-slate-400">/mo</span>
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 truncate tabular-nums">
+              Tax {formatMoney(homeCarrying.propertyTaxMonthly, currency)} · Ins {formatMoney(homeCarrying.insuranceMonthly, currency)} · HOA {formatMoney(homeCarrying.hoaMonthly, currency)}
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate?.('income')}
+            className="p-4 rounded-2xl border border-emerald-100 dark:border-emerald-900/50 bg-emerald-50/50 dark:bg-emerald-950/25 text-left hover:shadow-sm transition-all"
+          >
+            <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 block">
+              Rents Coming In
+            </span>
+            <p className="text-xl font-heading font-bold tabular-nums text-emerald-700 dark:text-emerald-400 mt-2">
+              +{formatMoney(homeCarrying.rentalIncomeMonthly, currency)}
+              <span className="text-xs font-normal text-slate-500 dark:text-slate-400">/mo</span>
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 truncate tabular-nums">
+              {homeCarrying.rentalStreams.length > 0
+                ? homeCarrying.rentalStreams.map((r) => `${r.name}: ${formatMoney(r.monthlyAmount, currency)}`).join(' · ')
+                : 'No rental income streams'}
+            </p>
+          </button>
+
+          <div className="p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-[#F4F6F9]/80 dark:bg-slate-800/50 text-left">
+            <span className="text-xs font-semibold text-slate-700 dark:text-slate-200 block">
+              {homeCarrying.netCarryingCostMonthly <= 0 ? 'Net Rental Cash Profit' : 'Net Monthly Cost Basis'}
+            </span>
+            <p
+              className={`text-xl font-heading font-bold tabular-nums mt-2 ${
+                homeCarrying.netCarryingCostMonthly <= 0
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-slate-900 dark:text-white'
+              }`}
+            >
+              {homeCarrying.netCarryingCostMonthly <= 0 ? '+' : ''}
+              {formatMoney(Math.abs(homeCarrying.netCarryingCostMonthly), currency)}
+              <span className="text-xs font-normal text-slate-500 dark:text-slate-400">/mo</span>
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+              Gross {formatMoney(homeCarrying.grossCarryingCostMonthly, currency)} · True cost after equity:{' '}
+              {formatMoney(homeCarrying.economicCostMonthly, currency)}/mo
             </p>
           </div>
         </div>
