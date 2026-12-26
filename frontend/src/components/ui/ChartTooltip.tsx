@@ -1,4 +1,5 @@
 import React from 'react';
+import { formatMoney } from '../../lib/financeMath';
 
 interface TooltipPayloadItem {
   name?: string;
@@ -10,6 +11,7 @@ interface ChartTooltipProps {
   active?: boolean;
   payload?: TooltipPayloadItem[];
   label?: string;
+  currency?: string;
   formatter?: (value: number, name?: string) => string;
 }
 
@@ -17,8 +19,10 @@ export const ChartTooltip: React.FC<ChartTooltipProps> = ({
   active,
   payload,
   label,
-  formatter = (v) => `$${v.toLocaleString()}`,
+  currency = 'CAD',
+  formatter,
 }) => {
+  const resolvedFormatter = formatter || ((v: number) => formatMoney(v, currency));
   if (!active || !payload || payload.length === 0) return null;
 
   return (
@@ -34,12 +38,12 @@ export const ChartTooltip: React.FC<ChartTooltipProps> = ({
             <span className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
               <span
                 className="w-2 h-2 rounded-full shrink-0"
-                style={{ backgroundColor: entry.color || '#3B82F6' }}
+                style={{ backgroundColor: entry.color || '#4F46E5' }}
               />
               {entry.name || 'Value'}
             </span>
             <span className="font-bold tabular-nums text-slate-900 dark:text-white">
-              {formatter(Number(entry.value || 0), entry.name)}
+              {resolvedFormatter(Number(entry.value || 0), entry.name)}
             </span>
           </div>
         ))}

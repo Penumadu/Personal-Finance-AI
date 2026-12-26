@@ -194,10 +194,11 @@ export async function fetchCanadaRates(
 
   // 1. Try backend endpoint first
   try {
+    const apiBase = (import.meta.env.VITE_API_URL || '').trim();
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (apiKey) headers['X-API-Key'] = apiKey;
     const resp = await fetch(
-      `/api/v1/mortgage/canada-rates${forceRefresh ? '?refresh=true' : ''}`,
+      `${apiBase}/api/v1/mortgage/canada-rates${forceRefresh ? '?refresh=true' : ''}`,
       { headers }
     );
     if (resp.ok) {

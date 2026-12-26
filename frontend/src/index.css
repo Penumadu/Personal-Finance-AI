@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -6,7 +6,7 @@
 
 @layer base {
   :root {
-    --background: 210 25% 97%;
+    --background: 220 27% 97%; /* #F4F6F9 Outcrowd Light SaaS canvas */
     --foreground: 222 47% 11%;
 
     --card: 0 0% 100%;
@@ -15,37 +15,37 @@
     --popover: 0 0% 100%;
     --popover-foreground: 222 47% 11%;
 
-    --primary: 221 83% 53%;
-    --primary-foreground: 210 40% 98%;
+    --primary: 234 89% 60%;
+    --primary-foreground: 0 0% 100%;
 
-    --secondary: 210 40% 96%;
+    --secondary: 220 23% 95%;
     --secondary-foreground: 222 47% 11%;
 
-    --muted: 210 30% 95%;
-    --muted-foreground: 215 16% 42%;
+    --muted: 220 22% 95%;
+    --muted-foreground: 215 16% 45%;
 
-    --accent: 210 40% 96%;
+    --accent: 220 23% 95%;
     --accent-foreground: 222 47% 11%;
 
     --destructive: 0 84% 60%;
-    --destructive-foreground: 210 40% 98%;
+    --destructive-foreground: 0 0% 100%;
 
-    --border: 214 28% 89%;
-    --input: 214 28% 89%;
-    --ring: 221 83% 53%;
+    --border: 216 24% 90%;
+    --input: 216 24% 90%;
+    --ring: 234 89% 60%;
 
-    --radius: 0.75rem;
+    --radius: 1.25rem;
   }
 
   body {
-    @apply bg-[#F8FAFC] text-slate-900 dark:bg-[#0B1120] dark:text-slate-100 font-sans antialiased transition-colors duration-200;
-    font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    @apply bg-[#F4F6F9] text-slate-900 dark:bg-[#0B0F19] dark:text-slate-100 font-sans antialiased transition-colors duration-200;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   }
 
   h1, h2, h3, h4, h5, h6 {
-    font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    letter-spacing: -0.015em;
+    font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    letter-spacing: -0.02em;
   }
 
   button:not(:disabled),
@@ -56,19 +56,22 @@
   }
 
   :focus-visible {
-    @apply outline-none ring-2 ring-blue-600/70 dark:ring-blue-400/70 ring-offset-2 ring-offset-white dark:ring-offset-slate-950;
+    @apply outline-none ring-2 ring-indigo-500/70 dark:ring-indigo-400/70 ring-offset-2 ring-offset-white dark:ring-offset-slate-950;
   }
 }
 
 @layer utilities {
+  .saas-card {
+    @apply bg-white dark:bg-slate-900 border border-slate-200/75 dark:border-slate-800/90 rounded-[20px] shadow-[0_2px_12px_-4px_rgba(15,23,42,0.05)];
+  }
   .glass {
-    @apply bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border border-slate-200/80 dark:border-slate-800/90 shadow-sm;
+    @apply bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border border-slate-200/75 dark:border-slate-800/90 shadow-sm;
   }
   .glass-dark {
     @apply bg-slate-900/85 backdrop-blur-md border border-slate-700/60 shadow-lg;
   }
   .text-gradient {
-    @apply bg-clip-text text-transparent bg-gradient-to-r from-blue-600 to-slate-900 dark:from-blue-400 dark:to-slate-100;
+    @apply bg-clip-text text-transparent bg-gradient-to-r from-indigo-600 to-blue-600 dark:from-indigo-400 dark:to-blue-400;
   }
   .no-scrollbar::-webkit-scrollbar {
     display: none;
@@ -118,6 +121,7 @@
 
 @media print {
   header,
+  aside,
   nav,
   .no-print {
     display: none !important;

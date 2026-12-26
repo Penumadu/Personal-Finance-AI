@@ -147,17 +147,56 @@ export function getIncomeItemTaxBreakdown(
   }
 
   const grossMonthly = enteredMonthly;
-  const taxMonthly = useNetIncome ? grossMonthly * (appliedTaxRate / 100) : 0;
+  const taxMonthly = grossMonthly * (appliedTaxRate / 100);
   const netMonthly = grossMonthly - taxMonthly;
   return {
     enteredMonthly,
     grossMonthly,
-    taxMonthly,
+    taxMonthly: useNetIncome ? taxMonthly : 0,
     netMonthly,
     effectiveMonthly: useNetIncome ? netMonthly : grossMonthly,
     appliedTaxRate,
     taxType,
   };
+}
+
+export interface EarnerIncomeSummary {
+  earner: string;
+  sourceCount: number;
+  grossMonthly: number;
+  taxMonthly: number;
+  netMonthly: number;
+  sharePercent: number;
+}
+
+export function getEarnerIncomeBreakdown(
+  income: IncomeItem[],
+  defaultTaxRate = 25
+): EarnerIncomeSummary[] {
+  const map: Record<string, { count: number; gross: number; tax: number; net: number }> = {};
+  let totalNet = 0;
+  for (const inc of income) {
+    const earner = (inc.earner || 'Primary Earner').trim() || 'Primary Earner';
+    const b = getIncomeItemTaxBreakdown(inc, defaultTaxRate, true);
+    if (!map[earner]) {
+      map[earner] = { count: 0, gross: 0, tax: 0, net: 0 };
+    }
+    map[earner].count += 1;
+    map[earner].gross += b.grossMonthly;
+    map[earner].tax += b.taxMonthly;
+    map[earner].net += b.netMonthly;
+    totalNet += b.netMonthly;
+  }
+  return Object.entries(map)
+    .map(([earner, v]) => ({
+      earner,
+      sourceCount: v.count,
+      grossMonthly: v.gross,
+      taxMonthly: v.tax,
+      netMonthly: v.net,
+      sharePercent: totalNet > 0 ? (v.net / totalNet) * 100 : 0,
+    }))
+    .sort((a, b) => b.netMonthly - a.netMonthly);
 }
 
 export function getMonthlyIncome(income: IncomeItem[]): number {
@@ -886,4 +925,285 @@ export function getMonthlyExpenses(
     debtPayments,
     totalMonthlyOutflow: livingExpenses + mortgagePayments + debtPayments,
   };
+}
+
+export interface UpcomingBillItem {
+  bill: RecurringBillItem;
+  dueDay: number;
+  nextDueDateISO: string;
+  nextDueLabel: string;
+  daysUntilDue: number;
+  monthlyEquivalent: number;
+}
+
+export function getUpcomingRecurringBills(
+  bills: RecurringBillItem[],
+  referenceDate: Date = new Date()
+): UpcomingBillItem[] {
+  const refMidnight = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate()
+  );
+
+  return bills
+    .map((bill) => {
+      const rawDay = parseInt(bill.dueDay || '1', 10);
+      const dueDay = Number.isFinite(rawDay) ? Math.max(1, Math.min(31, rawDay)) : 1;
+
+      let year = refMidnight.getFullYear();
+      let month0 = refMidnight.getMonth();
+      const maxDayThisMonth = new Date(year, month0 + 1, 0).getDate();
+      let candidate = new Date(year, month0, Math.min(dueDay, maxDayThisMonth));
+
+      if (candidate.getTime() < refMidnight.getTime()) {
+        month0 += 1;
+        if (month0 > 11) {
+          month0 = 0;
+          year += 1;
+        }
+        const maxDayNextMonth = new Date(year, month0 + 1, 0).getDate();
+        candidate = new Date(year, month0, Math.min(dueDay, maxDayNextMonth));
+      }
+
+      const daysUntilDue = Math.max(
+        0,
+        Math.round((candidate.getTime() - refMidnight.getTime()) / 86400000)
+      );
+      const nextDueDateISO = `${candidate.getFullYear()}-${String(candidate.getMonth() + 1).padStart(
+        2,
+        '0'
+      )}-${String(candidate.getDate()).padStart(2, '0')}`;
+      const nextDueLabel = `${SHORT_MONTHS[candidate.getMonth()]} ${candidate.getDate()}`;
+
+      return {
+        bill,
+        dueDay,
+        nextDueDateISO,
+        nextDueLabel,
+        daysUntilDue,
+        monthlyEquivalent: getRecurringBillMonthlyAmount(bill),
+      };
+    })
+    .sort((a, b) => a.daysUntilDue - b.daysUntilDue);
+}
+
+export interface UpcomingMortgageRenewal {
+  mortgage: MortgageItem;
+  renewalDateISO: string;
+  renewalLabel: string;
+  daysToRenewal: number;
+  monthsToRenewal: number;
+  isWithin180Days: boolean;
+  liveBalance: number;
+  balanceAtRenewal: number;
+  effectiveRate: number;
+}
+
+export function getUpcomingMortgageRenewals(
+  mortgages: MortgageItem[],
+  rateOptions?: VariableRateOptions,
+  referenceDate: Date = new Date()
+): UpcomingMortgageRenewal[] {
+  const refMidnight = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate()
+  );
+
+  return mortgages
+    .map((m) => {
+      const parsed = parseLocalDate(m.renewalDate);
+      const snap = getMortgageSnapshotAsOf(m, referenceDate, rateOptions);
+      if (!parsed) return null;
+      const daysToRenewal = Math.round((parsed.getTime() - refMidnight.getTime()) / 86400000);
+      const monthsToRenewal = Math.max(0, Math.round(daysToRenewal / 30.4375));
+      return {
+        mortgage: m,
+        renewalDateISO: m.renewalDate,
+        renewalLabel: `${SHORT_MONTHS[parsed.getMonth()]} ${parsed.getDate()}, ${parsed.getFullYear()}`,
+        daysToRenewal,
+        monthsToRenewal,
+        isWithin180Days: daysToRenewal >= 0 && daysToRenewal <= 180,
+        liveBalance: snap.liveBalance,
+        balanceAtRenewal: snap.balanceAtRenewal || snap.liveBalance,
+        effectiveRate: snap.effectiveInterestRate,
+      };
+    })
+    .filter((x): x is UpcomingMortgageRenewal => x !== null)
+    .sort((a, b) => a.daysToRenewal - b.daysToRenewal);
+}
+
+export interface ForwardProjectionPoint {
+  month: string;
+  netWorth: number;
+  cashDelta: number;
+  principalPaid: number;
+}
+
+export function buildTwelveMonthProjection(
+  netWorthToday: number,
+  monthlyNetCashFlow: number,
+  mortgages: MortgageItem[],
+  rateOptions?: VariableRateOptions,
+  referenceDate: Date = new Date()
+): ForwardProjectionPoint[] {
+  const schedules = mortgages.map((m) => {
+    const snap = getMortgageSnapshotAsOf(m, referenceDate, rateOptions);
+    return { snap };
+  });
+
+  const points: ForwardProjectionPoint[] = [];
+  let runningNetWorth = netWorthToday;
+  let runningCash = 0;
+  let runningPrincipal = 0;
+
+  let year = referenceDate.getFullYear();
+  let month1 = referenceDate.getMonth() + 1;
+
+  for (let step = 0; step < 12; step++) {
+    const ymKey = `${year}-${String(month1).padStart(2, '0')}`;
+    const label = `${SHORT_MONTHS[month1 - 1]} '${String(year).slice(2)}`;
+
+    if (step > 0) {
+      let monthPrincipal = 0;
+      for (const { snap } of schedules) {
+        const row = snap.schedule.find((r) => r.dateISO.startsWith(ymKey));
+        if (row) monthPrincipal += row.principalPaid;
+      }
+      runningCash += monthlyNetCashFlow;
+      runningPrincipal += monthPrincipal;
+      runningNetWorth = netWorthToday + runningCash + runningPrincipal;
+    }
+
+    points.push({
+      month: label,
+      netWorth: Math.round(runningNetWorth),
+      cashDelta: Math.round(runningCash),
+      principalPaid: Math.round(runningPrincipal),
+    });
+
+    month1 += 1;
+    if (month1 > 12) {
+      month1 = 1;
+      year += 1;
+    }
+  }
+
+  return points;
+}
+
+const STATEMENT_CATEGORY_KEYWORDS: Record<string, string[]> = {
+  Housing: ['rent', 'mortgage', 'lease', 'home depot', 'lowes', 'ikea', 'apartments', 'storage', 'property tax', 'hoa', 'condo'],
+  'Childcare & Family': ['daycare', 'childcare', 'school', 'tuition', 'kids', 'baby', 'toy', 'camp', 'preschool'],
+  Insurance: ['insurance', 'geico', 'intact', 'aviva', 'allstate', 'manulife', 'sun life'],
+  Utilities: ['electric', 'water', 'internet', 'verizon', 'rogers', 'bell', 'telus', 'comcast', 'at&t', 'hydro', 'utility', 'enbridge'],
+  Transportation: ['uber', 'lyft', 'gas', 'shell', 'exxon', 'chevron', 'parking', 'transit', 'train', 'bus', 'airline', 'esso', 'petro'],
+  Food: ['restaurant', 'cafe', 'grocery', 'whole foods', 'starbucks', 'mcdonald', 'subway', 'doordash', 'ubereats', 'costco', 'walmart', 'tim hortons', 'loblaws', 'metro', 'pizza'],
+  Healthcare: ['pharmacy', 'cvs', 'walgreens', 'shoppers drug', 'doctor', 'hospital', 'medical', 'dental', 'clinic', 'gym'],
+  Entertainment: ['netflix', 'spotify', 'cinema', 'movie', 'game', 'hulu', 'disney', 'steam', 'concert', 'theater'],
+  Shopping: ['amazon', 'target', 'best buy', 'nike', 'apple', 'ebay', 'etsy', 'zara', 'sephora', 'indigo'],
+};
+
+export function categorizeStatementDescription(description: string): string {
+  const desc = description.toLowerCase();
+  for (const [cat, keywords] of Object.entries(STATEMENT_CATEGORY_KEYWORDS)) {
+    if (keywords.some((k) => desc.includes(k))) return cat;
+  }
+  return 'Other';
+}
+
+export function splitCsvLine(line: string): string[] {
+  const cols: string[] = [];
+  let cur = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === ',' && !inQuotes) {
+      cols.push(cur.trim());
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  cols.push(cur.trim());
+  return cols;
+}
+
+export function parseCsvRecords(text: string): TransactionItem[] {
+  const lines = text
+    .replace(/^\uFEFF/, '')
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length < 2) return [];
+
+  const headers = splitCsvLine(lines[0]).map((h) => h.toLowerCase().replace(/^"|"$/g, ''));
+  const foundDate = headers.findIndex((h) => h.includes('date') || h.includes('day') || h.includes('posted'));
+  const foundDesc = headers.findIndex(
+    (h) => h.includes('desc') || h.includes('merchant') || h.includes('payee') || h.includes('name') || h.includes('memo')
+  );
+  const foundDebit = headers.findIndex((h) => h.includes('debit') || h.includes('withdrawal') || h.includes('charge'));
+  const foundAmt = headers.findIndex(
+    (h) => h.includes('amount') || h.includes('amt') || h.includes('price') || h.includes('total') || h.includes('value')
+  );
+
+  const dateIdx = foundDate >= 0 ? foundDate : 0;
+  const descIdx = foundDesc >= 0 ? foundDesc : headers.length > 1 ? 1 : 0;
+  const amtIdx = foundDebit >= 0 ? foundDebit : foundAmt >= 0 ? foundAmt : headers.length - 1;
+
+  const rawRows: { date: string; desc: string; amt: number }[] = [];
+  for (let i = 1; i < lines.length; i++) {
+    const cols = splitCsvLine(lines[i]);
+    if (cols.length <= Math.max(dateIdx, descIdx, amtIdx)) continue;
+    let rawAmt = (cols[amtIdx] || '').trim();
+    const isParenNeg = rawAmt.startsWith('(') && rawAmt.endsWith(')');
+    rawAmt = rawAmt.replace(/[^\d.-]/g, '');
+    if (!rawAmt || rawAmt === '-') continue;
+    let amt = parseFloat(rawAmt);
+    if (!Number.isFinite(amt) || amt === 0) continue;
+    if (isParenNeg && amt > 0) amt = -amt;
+
+    const desc = (cols[descIdx] || 'Transaction').trim();
+    const descLower = desc.toLowerCase();
+    const isPayment = ['payment', 'thank you', 'autopay', 'auto pay', 'transfer from', 'transfer to', 'direct deposit'].some((k) =>
+      descLower.includes(k)
+    );
+    if (isPayment && !['rent', 'mortgage', 'lease'].some((k) => descLower.includes(k))) continue;
+
+    rawRows.push({
+      date: (cols[dateIdx] || new Date().toISOString().split('T')[0]).trim(),
+      desc,
+      amt,
+    });
+  }
+
+  // Detect sign convention: some banks export purchases as negative numbers (-45.20), others as positive (+45.20)
+  const negCount = rawRows.filter((r) => r.amt < 0).length;
+  const posCount = rawRows.filter((r) => r.amt > 0).length;
+  const purchasesAreNegative = negCount > posCount;
+
+  const txs: TransactionItem[] = [];
+  rawRows.forEach((r, idx) => {
+    // Filter out refunds/credits on mixed-sign exports
+    if (purchasesAreNegative && r.amt > 0 && negCount > 0) return;
+    if (!purchasesAreNegative && r.amt < 0 && posCount > 0) return;
+
+    txs.push({
+      id: `local-${Date.now()}-${idx}`,
+      date: r.date,
+      description: r.desc,
+      amount: Math.abs(r.amt).toFixed(2),
+      category: categorizeStatementDescription(r.desc),
+    });
+  });
+
+  return txs;
 }
