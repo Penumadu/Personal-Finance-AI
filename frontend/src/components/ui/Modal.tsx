@@ -41,18 +41,18 @@ export const Modal: React.FC<ModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm animate-in fade-in duration-150"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-950/45 backdrop-blur-sm animate-in fade-in duration-150"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
     >
       <div
-        className={`w-full ${WIDTH_MAP[maxWidth]} bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]`}
+        className={`w-full ${WIDTH_MAP[maxWidth]} bg-white dark:bg-[#131722] border border-white/90 dark:border-slate-800 rounded-[24px] shadow-[0_24px_60px_-15px_rgba(15,23,42,0.22)] overflow-hidden flex flex-col max-h-[90vh]`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-4 shrink-0">
+        <div className="px-6 pt-5 pb-3 flex items-start justify-between gap-4 shrink-0">
           <div>
-            <h3 className="text-lg font-heading font-semibold text-slate-900 dark:text-white">
+            <h3 className="text-[18px] font-heading font-semibold text-[#111827] dark:text-white tracking-[-0.015em]">
               {title}
             </h3>
             {subtitle && (
@@ -60,18 +60,19 @@ export const Modal: React.FC<ModalProps> = ({
             )}
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+            className="p-1.5 rounded-xl bg-[#F4F5F8] dark:bg-slate-800 text-slate-500 hover:text-[#111827] dark:hover:text-slate-200 transition-colors"
             aria-label="Close modal"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-6 overflow-y-auto flex-1">{children}</div>
+        <div className="px-6 py-4 overflow-y-auto flex-1">{children}</div>
 
         {footer && (
-          <div className="px-6 py-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 flex items-center justify-end gap-3 shrink-0">
+          <div className="px-6 py-4 bg-[#F8F9FB] dark:bg-slate-900/50 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-end gap-2.5 shrink-0">
             {footer}
           </div>
         )}

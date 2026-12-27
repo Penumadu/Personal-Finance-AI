@@ -35,6 +35,11 @@ import Card from './ui/Card';
 import { PageHeader, SegmentedTabs } from './ui/PageHeader';
 import { Modal } from './ui/Modal';
 import { ChartTooltip } from './ui/ChartTooltip';
+import {
+  BentoKpiStrip,
+  BentoFunnelCard,
+  BentoChannelBarsCard,
+} from './ui/BentoPrimitives';
 import { useFinance, MortgageItem } from '../context/FinanceContext';
 import {
   calculateMortgagePayment,
@@ -509,7 +514,7 @@ const MortgageAnalyzer: React.FC = () => {
           <button
             type="button"
             onClick={openAddProperty}
-            className="w-full sm:w-auto px-4 py-2 bg-slate-900 dark:bg-blue-600 text-white text-sm rounded-lg font-semibold hover:bg-slate-800 dark:hover:bg-blue-700 transition-colors flex items-center justify-center gap-2"
+            className="w-full sm:w-auto px-4 py-2 bg-[#111827] dark:bg-[#7C4DFF] text-white text-xs sm:text-sm rounded-2xl font-semibold hover:opacity-95 transition-opacity shadow-sm flex items-center justify-center gap-2"
           >
             <Home className="w-4 h-4" aria-hidden="true" />
             <span>Add Property</span>
@@ -517,23 +522,112 @@ const MortgageAnalyzer: React.FC = () => {
         }
       />
 
-      {/* Portfolio Summary (Live Amortized Values) */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
-        {[
-          { label: 'Portfolio Value', value: formatMoney(totalPortfolioValue, currency), color: 'text-slate-900 dark:text-slate-50' },
-          { label: 'Outstanding Mortgages', value: formatMoney(totalLiveMortgageBalance, currency), color: 'text-red-600 dark:text-red-400' },
-          { label: 'Other Loans & Cards', value: formatMoney(totalNonMortgageDebt, currency), color: 'text-amber-600 dark:text-amber-400' },
-          { label: 'Total All Loans', value: formatMoney(totalAllOutstandingLoans, currency), color: 'text-rose-700 dark:text-rose-400' },
-          { label: 'Live Home Equity', value: formatMoney(totalEquity, currency), color: 'text-emerald-700 dark:text-emerald-400' },
-        ].map((stat) => (
-          <div
-            key={stat.label}
-            className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
-          >
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">{stat.label}</p>
-            <p className={`text-lg sm:text-xl font-heading font-bold tabular-nums mt-1.5 ${stat.color}`}>{stat.value}</p>
-          </div>
-        ))}
+      {/* Outcrowd Editorial Split Multi-Metric KPI Strip */}
+      <BentoKpiStrip
+        items={[
+          {
+            label: 'Real Estate Portfolio',
+            value: formatMoney(totalPortfolioValue, currency),
+            badge: `${properties.length} home${properties.length === 1 ? '' : 's'}`,
+            badgeTone: 'purple',
+            caption: `${totalPortfolioValue > 0 ? ((totalEquity / totalPortfolioValue) * 100).toFixed(1) : '0.0'}% equity`,
+          },
+          {
+            label: 'Live Mortgage Debt',
+            value: formatMoney(totalLiveMortgageBalance, currency),
+            badge: `${weightedAvgRate.toFixed(2)}% avg`,
+            badgeTone: 'neutral',
+            caption: `${formatMoney(totalAllOutstandingLoans, currency)} all debt`,
+          },
+          {
+            label: 'Live Home Equity',
+            value: formatMoney(totalEquity, currency),
+            badge: `${totalPortfolioValue > 0 ? ((totalEquity / totalPortfolioValue) * 100).toFixed(1) : '0.0'}%`,
+            badgeTone: totalEquity >= 0 ? 'up' : 'down',
+            caption: 'unlocked value',
+          },
+          {
+            label: 'Net Home Carry / Mo',
+            value: `${formatMoney(Math.abs(homeCarrying.netCarryingCostMonthly), currency)}/mo`,
+            badge: homeCarrying.netCarryingCostMonthly <= 0 ? 'Cash Positive' : `Rent +${formatMoney(homeCarrying.rentalIncomeMonthly, currency)}`,
+            badgeTone: homeCarrying.netCarryingCostMonthly <= 0 ? 'up' : 'neutral',
+            caption: 'after rental offset',
+          },
+        ]}
+      />
+
+      {/* Outcrowd Home Equity Funnel + Striped Purple Property Debt Channels */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <BentoFunnelCard
+          className="lg:col-span-7"
+          title="Property Value-to-Equity Breakdown"
+          insightNote={
+            <>
+              Across {properties.length} propert{properties.length === 1 ? 'y' : 'ies'}, your live LTV is{' '}
+              <strong>
+                {totalPortfolioValue > 0 ? ((totalLiveMortgageBalance / totalPortfolioValue) * 100).toFixed(1) : '0.0'}%
+              </strong>{' '}
+              with <strong>{formatMoney(homeCarrying.principalBuiltMonthly, currency)}/mo</strong> going directly to principal.
+            </>
+          }
+          stages={(() => {
+            const base = Math.max(1, totalPortfolioValue);
+            const postMort = Math.max(0, totalPortfolioValue - totalLiveMortgageBalance);
+            const netAfterAllDebt = Math.max(0, postMort - totalNonMortgageDebt);
+            return [
+              {
+                id: 'prop-val',
+                label: 'Home Value',
+                valueFormatted: formatMoney(totalPortfolioValue, currency),
+                heightPct: 100,
+                isBaseline: true,
+              },
+              {
+                id: 'home-eq',
+                label: 'Home Equity',
+                valueFormatted: formatMoney(totalEquity, currency),
+                heightPct: Math.max(26, Math.min(88, (postMort / base) * 100)),
+                dropLabel: `${((totalLiveMortgageBalance / base) * 100).toFixed(1)}% LTV`,
+                isAdverse: totalEquity < 0,
+              },
+              {
+                id: 'net-after-all',
+                label: 'Net After All Debt',
+                valueFormatted: formatMoney(netAfterAllDebt, currency),
+                heightPct: Math.max(22, Math.min(78, (netAfterAllDebt / base) * 100)),
+                dropLabel: `${(postMort > 0 ? (totalNonMortgageDebt / postMort) * 100 : 0).toFixed(1)}% other`,
+              },
+              {
+                id: 'mo-prin',
+                label: 'Monthly Equity Built',
+                valueFormatted: `+${formatMoney(homeCarrying.principalBuiltMonthly, currency)}/mo`,
+                heightPct: 28,
+                dropLabel: `${weightedAvgRate.toFixed(2)}% APR`,
+              },
+            ];
+          })()}
+        />
+
+        <BentoChannelBarsCard
+          className="lg:col-span-5"
+          title="Balance by Mortgage"
+          currency={currency}
+          emptyText="No properties added yet."
+          rows={properties.slice(0, 5).map((p) => {
+            const snap = snapshotsById[p.id];
+            const bal = snap?.liveBalance ?? (parseFloat(p.currentBalance) || 0);
+            const rate = snap?.effectiveInterestRate ?? (parseFloat(p.interestRate) || 0);
+            return {
+              id: p.id,
+              label: p.name,
+              value: Math.round(bal),
+              badge: `${rate.toFixed(2)}%`,
+              icon: Building2,
+              iconTone: 'text-[#1D9BF0] bg-sky-50 dark:bg-sky-950/70 dark:text-sky-300',
+              onClick: () => setSelectedPropertyId(p.id),
+            };
+          })}
+        />
       </div>
 
       {/* Total Outstanding Mortgage Loans & Other Loans Breakdown */}

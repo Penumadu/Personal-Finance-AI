@@ -13,6 +13,12 @@ import {
 } from 'lucide-react';
 import Card from './ui/Card';
 import { PageHeader } from './ui/PageHeader';
+import {
+  BentoKpiStrip,
+  BentoFunnelCard,
+  BentoFolderStatusRow,
+  BentoFolderStatus,
+} from './ui/BentoPrimitives';
 import { useFinance } from '../context/FinanceContext';
 import {
   calculateFamilyCashFlow,
@@ -68,6 +74,7 @@ const AIInsights: React.FC<AIInsightsProps> = ({ onNavigate }) => {
   const [incomeDelta, setIncomeDelta] = useState(0);
   const [expenseCut, setExpenseCut] = useState(0);
   const [rateDeltaBps, setRateDeltaBps] = useState(0);
+  const [recBucketFilter, setRecBucketFilter] = useState<'all' | BentoFolderStatus>('all');
 
   const liquidSavings = useMemo(
     () =>
@@ -457,89 +464,70 @@ const AIInsights: React.FC<AIInsightsProps> = ({ onNavigate }) => {
         accent="amber"
       />
 
-      {/* Analyst Financial Ratios Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="saas-card p-4 sm:p-5">
-          <p className="text-xs text-slate-500 dark:text-slate-400 font-medium uppercase">Savings Rate</p>
-          <p
-            className={`text-2xl font-heading font-bold tabular-nums mt-1 ${
-              savingsRate >= 20
-                ? 'text-emerald-600 dark:text-emerald-400'
-                : savingsRate >= 10
-                ? 'text-blue-600 dark:text-blue-400'
-                : 'text-amber-600 dark:text-amber-400'
-            }`}
-          >
-            {savingsRate.toFixed(1)}%
-          </p>
-          <p className="text-xs text-slate-400 mt-0.5">Target: ≥ 20%</p>
-        </div>
-        <div className="saas-card p-4 sm:p-5">
-          <p className="text-xs text-slate-500 dark:text-slate-400 font-medium uppercase">Debt-to-Income (DTI)</p>
-          <p
-            className={`text-2xl font-heading font-bold tabular-nums mt-1 ${
-              dtiRatio <= 36
-                ? 'text-emerald-600 dark:text-emerald-400'
-                : dtiRatio <= 44
-                ? 'text-amber-600 dark:text-amber-400'
-                : 'text-red-600 dark:text-red-400'
-            }`}
-          >
-            {dtiRatio.toFixed(1)}%
-          </p>
-          <p className="text-xs text-slate-400 mt-0.5">Lender max: ~44%</p>
-        </div>
-        <div className="saas-card p-4 sm:p-5">
-          <p className="text-xs text-slate-500 dark:text-slate-400 font-medium uppercase">Emergency Runway</p>
-          <p
-            className={`text-2xl font-heading font-bold tabular-nums mt-1 ${
-              emergencyRunway >= 3
-                ? 'text-emerald-600 dark:text-emerald-400'
-                : 'text-amber-600 dark:text-amber-400'
-            }`}
-          >
-            {emergencyRunway.toFixed(1)} mo
-          </p>
-          <p className="text-xs text-slate-400 mt-0.5">Target: 3–6 months</p>
-        </div>
-        <div className="saas-card p-4 sm:p-5">
-          <p className="text-xs text-slate-500 dark:text-slate-400 font-medium uppercase">Net Worth / Income</p>
-          <p className="text-2xl font-heading font-bold tabular-nums text-indigo-600 dark:text-indigo-400 mt-1">
-            {netWorthToIncome.toFixed(1)}x
-          </p>
-          <p className="text-xs text-slate-400 mt-0.5">Annual gross multiple</p>
-        </div>
-      </div>
+      {/* Outcrowd Editorial Split Multi-Metric KPI Strip */}
+      <BentoKpiStrip
+        items={[
+          {
+            label: 'Net Savings Rate',
+            value: `${savingsRate.toFixed(1)}%`,
+            badge: savingsRate >= 20 ? 'Optimal' : savingsRate >= 5 ? 'Moderate' : 'Below floor',
+            badgeTone: savingsRate >= 20 ? 'up' : savingsRate >= 5 ? 'neutral' : 'down',
+            caption: 'target ≥ 20%',
+          },
+          {
+            label: 'Debt-to-Income (DTI)',
+            value: `${dtiRatio.toFixed(1)}%`,
+            badge: dtiRatio <= 36 ? 'Healthy' : dtiRatio <= 44 ? 'Watch' : 'Stretched',
+            badgeTone: dtiRatio <= 36 ? 'up' : dtiRatio <= 44 ? 'neutral' : 'down',
+            caption: 'lender cap ~44%',
+          },
+          {
+            label: 'Emergency Runway',
+            value: `${emergencyRunway.toFixed(1)} mo`,
+            badge: emergencyRunway >= 3 ? 'Covered' : 'Low buffer',
+            badgeTone: emergencyRunway >= 3 ? 'up' : 'down',
+            caption: 'target 3–6 mo',
+          },
+          {
+            label: 'Net Worth / Income',
+            value: `${netWorthToIncome.toFixed(1)}x`,
+            badge: `${formatMoney(totalAssets - totalLiabilities, currency)}`,
+            badgeTone: 'purple',
+            caption: 'annual gross multiple',
+          },
+        ]}
+      />
 
-      {/* Interactive Household What-If Simulator */}
-      <Card
-        title="Interactive Household What-If Simulator"
-        subtitle="Model side income, spending cuts, or Bank of Canada rate shifts without altering saved accounts"
-        headerAction={
-          (incomeDelta !== 0 || expenseCut !== 0 || rateDeltaBps !== 0) && (
-            <button
-              type="button"
-              onClick={() => {
-                setIncomeDelta(0);
-                setExpenseCut(0);
-                setRateDeltaBps(0);
-              }}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-indigo-600"
-            >
-              <RotateCcw className="w-3.5 h-3.5" /> Reset
-            </button>
-          )
-        }
-      >
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-          <div className="lg:col-span-7 space-y-4">
+      {/* Interactive Household What-If Simulator + Live Hatched Vermilion Funnel */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <Card
+          className="lg:col-span-6"
+          title="Interactive Household What-If Simulator"
+          subtitle="Model side income, spending cuts, or Bank of Canada rate shifts live"
+          headerAction={
+            (incomeDelta !== 0 || expenseCut !== 0 || rateDeltaBps !== 0) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIncomeDelta(0);
+                  setExpenseCut(0);
+                  setRateDeltaBps(0);
+                }}
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-[#7C4DFF]"
+              >
+                <RotateCcw className="w-3.5 h-3.5" /> Reset
+              </button>
+            )
+          }
+        >
+          <div className="space-y-4">
             <div>
-              <div className="flex justify-between text-xs font-semibold mb-1">
-                <span className="text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-                  <Sliders className="w-3.5 h-3.5 text-emerald-600" />
-                  Monthly Take-Home Change (Raise / Side Income / Rent)
+              <div className="flex justify-between text-xs font-semibold mb-1.5">
+                <span className="text-[#111827] dark:text-slate-200 flex items-center gap-1.5">
+                  <Sliders className="w-3.5 h-3.5 text-[#16A34A]" />
+                  Monthly Take-Home Change
                 </span>
-                <span className="tabular-nums text-emerald-600 dark:text-emerald-400">
+                <span className="tabular-nums text-[#16A34A]">
                   {incomeDelta >= 0 ? '+' : ''}
                   {formatMoney(incomeDelta, currency)}/mo
                 </span>
@@ -551,14 +539,14 @@ const AIInsights: React.FC<AIInsightsProps> = ({ onNavigate }) => {
                 step={100}
                 value={incomeDelta}
                 onChange={(e) => setIncomeDelta(Number(e.target.value))}
-                className="w-full accent-emerald-600"
+                className="w-full accent-[#16A34A]"
               />
             </div>
 
             <div>
-              <div className="flex justify-between text-xs font-semibold mb-1">
-                <span className="text-slate-700 dark:text-slate-200">Monthly Expense Reduction</span>
-                <span className="tabular-nums text-blue-600 dark:text-blue-400">
+              <div className="flex justify-between text-xs font-semibold mb-1.5">
+                <span className="text-[#111827] dark:text-slate-200">Monthly Expense Reduction</span>
+                <span className="tabular-nums text-[#1D9BF0]">
                   -{formatMoney(expenseCut, currency)}/mo
                 </span>
               </div>
@@ -569,16 +557,16 @@ const AIInsights: React.FC<AIInsightsProps> = ({ onNavigate }) => {
                 step={50}
                 value={expenseCut}
                 onChange={(e) => setExpenseCut(Number(e.target.value))}
-                className="w-full accent-blue-600"
+                className="w-full accent-[#1D9BF0]"
               />
             </div>
 
             <div>
-              <div className="flex justify-between text-xs font-semibold mb-1">
-                <span className="text-slate-700 dark:text-slate-200">
-                  BoC Variable Mortgage Rate Shift (bps)
+              <div className="flex justify-between text-xs font-semibold mb-1.5">
+                <span className="text-[#111827] dark:text-slate-200">
+                  BoC Variable Mortgage Rate Shift
                 </span>
-                <span className="tabular-nums text-indigo-600 dark:text-indigo-400">
+                <span className="tabular-nums text-[#7C4DFF]">
                   {rateDeltaBps >= 0 ? '+' : ''}
                   {rateDeltaBps} bps
                 </span>
@@ -590,63 +578,136 @@ const AIInsights: React.FC<AIInsightsProps> = ({ onNavigate }) => {
                 step={25}
                 value={rateDeltaBps}
                 onChange={(e) => setRateDeltaBps(Number(e.target.value))}
-                className="w-full accent-indigo-600"
+                className="w-full accent-[#7C4DFF]"
               />
             </div>
-          </div>
 
-          <div className="lg:col-span-5 grid grid-cols-2 gap-3 tabular-nums">
-            <div className="col-span-2 p-4 rounded-2xl bg-[#F4F6F9] dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700">
-              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                Simulated Monthly Cash Flow
-              </p>
-              <p
-                className={`text-2xl font-heading font-bold mt-1 ${
-                  simulatedNet >= 0
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : 'text-red-600 dark:text-red-400'
-                }`}
-              >
-                {simulatedNet >= 0 ? '+' : ''}
-                {formatMoney(simulatedNet, currency)}/mo
-              </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 grid grid-cols-3 gap-3 tabular-nums">
+              <div className="p-3 rounded-2xl bg-[#F8F9FB] dark:bg-slate-800/60">
+                <p className="text-[11px] text-slate-400">Simulated Net</p>
+                <p className="text-base font-semibold text-[#111827] dark:text-white mt-0.5">
+                  {simulatedNet >= 0 ? '+' : ''}
+                  {formatMoney(simulatedNet, currency)}
+                </p>
+              </div>
+              <div className="p-3 rounded-2xl bg-[#F8F9FB] dark:bg-slate-800/60">
+                <p className="text-[11px] text-slate-400">New Save Rate</p>
+                <p className="text-base font-semibold text-[#16A34A] mt-0.5">
+                  {simulatedSavingsRate.toFixed(1)}%
+                </p>
+              </div>
+              <div className="p-3 rounded-2xl bg-[#F8F9FB] dark:bg-slate-800/60">
+                <p className="text-[11px] text-slate-400">Delta / Yr</p>
+                <p className="text-base font-semibold text-[#7C4DFF] mt-0.5">
+                  {netDeltaVsCurrent >= 0 ? '+' : ''}
+                  {formatMoney(netDeltaVsCurrent * 12, currency)}
+                </p>
+              </div>
+            </div>
+          </div>
+        </Card>
+
+        <BentoFunnelCard
+          className="lg:col-span-6"
+          title="Simulated Cash-Flow Funnel"
+          columnHeightClass="h-[208px]"
+          insightNote={
+            <>
+              Compared to baseline ({formatMoney(cashFlow.monthlyNetCashFlow, currency)}/mo), your scenario shifts annual cash flow by{' '}
+              <strong>
                 {netDeltaVsCurrent >= 0 ? '+' : ''}
-                {formatMoney(netDeltaVsCurrent, currency)}/mo vs. current ({formatMoney(netDeltaVsCurrent * 12, currency)}/yr)
-              </p>
-            </div>
-            <div className="p-3.5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30">
-              <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">New Savings Rate</p>
-              <p className="text-lg font-heading font-bold text-slate-900 dark:text-white mt-0.5">
-                {simulatedSavingsRate.toFixed(1)}%
-              </p>
-            </div>
-            <div className="p-3.5 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30">
-              <p className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">Annual Impact</p>
-              <p className="text-lg font-heading font-bold text-slate-900 dark:text-white mt-0.5">
-                {simulatedNet >= 0 ? '+' : ''}
-                {formatMoney(simulatedNet * 12, currency)}
-              </p>
-            </div>
-          </div>
-        </div>
-      </Card>
+                {formatMoney(netDeltaVsCurrent * 12, currency)}/yr
+              </strong>.
+            </>
+          }
+          stages={(() => {
+            const base = Math.max(1, simulatedIncome);
+            const postHousing = Math.max(0, simulatedIncome - whatIfCashFlow.housingMonthly);
+            const postDebt = Math.max(0, postHousing - whatIfCashFlow.debtPaymentsMonthly);
+            const otherSpend = Math.max(
+              0,
+              simulatedExpenses - whatIfCashFlow.housingMonthly - whatIfCashFlow.debtPaymentsMonthly
+            );
+            return [
+              {
+                id: 'sim-inc',
+                label: 'Sim. Income',
+                valueFormatted: formatMoney(simulatedIncome, currency),
+                heightPct: 100,
+                isBaseline: true,
+              },
+              {
+                id: 'sim-house',
+                label: 'Post-Housing',
+                valueFormatted: formatMoney(postHousing, currency),
+                heightPct: Math.max(38, Math.min(86, (postHousing / base) * 100)),
+                dropLabel: `${((whatIfCashFlow.housingMonthly / base) * 100).toFixed(1)}%`,
+              },
+              {
+                id: 'sim-debt',
+                label: 'Post-Debt',
+                valueFormatted: formatMoney(postDebt, currency),
+                heightPct: Math.max(28, Math.min(72, (postDebt / base) * 100)),
+                dropLabel: `${((whatIfCashFlow.debtPaymentsMonthly / base) * 100).toFixed(1)}%`,
+              },
+              {
+                id: 'sim-net',
+                label: simulatedNet >= 0 ? 'Sim. Surplus' : 'Sim. Deficit',
+                valueFormatted: `${simulatedNet < 0 ? '-' : ''}${formatMoney(Math.abs(simulatedNet), currency)}`,
+                heightPct:
+                  simulatedNet > 0
+                    ? Math.max(20, Math.min(56, (simulatedNet / base) * 100))
+                    : 22,
+                dropLabel: `${((otherSpend / base) * 100).toFixed(1)}%`,
+                isAdverse: simulatedNet < 0,
+              },
+            ];
+          })()}
+        />
+      </div>
 
-      {/* Recommendations Grid */}
+      {/* Outcrowd Folder-Tab Filter Strip for Recommendations */}
+      {suggestions.length > 0 && (() => {
+        const oppCount = suggestions.filter((s) => s.type === 'success' || s.type === 'info').length;
+        const warnCount = suggestions.filter((s) => s.type === 'warning').length;
+        const critCount = suggestions.filter((s) => s.type === 'critical').length;
+        const tot = Math.max(1, suggestions.length);
+        const onPct = Math.round((oppCount / tot) * 100);
+        const riskPct = Math.round((warnCount / tot) * 100);
+        const offPct = Math.max(0, 100 - onPct - riskPct);
+        return (
+          <Card title="Actionable Advisory Queue" subtitle="Click any folder tab to filter recommendations by urgency">
+            <div className="max-w-lg">
+              <BentoFolderStatusRow
+                onTrackPct={onPct}
+                atRiskPct={riskPct}
+                offTrackPct={offPct}
+                activeFilter={recBucketFilter}
+                onSelectFilter={setRecBucketFilter}
+                labels={{
+                  onTrack: `Opportunities (${oppCount})`,
+                  atRisk: `Watchlist (${warnCount})`,
+                  offTrack: `Urgent (${critCount})`,
+                }}
+              />
+            </div>
+          </Card>
+        );
+      })()}
+
+      {/* Recommendations Bento Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
         {suggestions.length > 0 ? (
-          suggestions.map((suggestion) => (
+          suggestions
+            .filter((s) => {
+              if (recBucketFilter === 'all') return true;
+              if (recBucketFilter === 'on_track') return s.type === 'success' || s.type === 'info';
+              if (recBucketFilter === 'at_risk') return s.type === 'warning';
+              return s.type === 'critical';
+            })
+            .map((suggestion) => (
             <Card
               key={suggestion.id}
-              className={`border-l-4 ${
-                suggestion.type === 'critical'
-                  ? 'border-l-red-500'
-                  : suggestion.type === 'warning'
-                  ? 'border-l-amber-500'
-                  : suggestion.type === 'success'
-                  ? 'border-l-emerald-500'
-                  : 'border-l-blue-500'
-              }`}
             >
               <div className="flex items-start gap-3.5">
                 <div
@@ -734,7 +795,7 @@ const AIInsights: React.FC<AIInsightsProps> = ({ onNavigate }) => {
                     <button
                       type="button"
                       onClick={() => onNavigate?.(suggestion.targetPage)}
-                      className="w-full flex items-center justify-center gap-2 py-2 px-4 bg-slate-900 dark:bg-indigo-600 text-white rounded-xl text-xs font-semibold hover:opacity-95 transition-opacity"
+                      className="w-full flex items-center justify-center gap-2 py-2.5 px-4 bg-[#F4F5F7] dark:bg-slate-800 hover:bg-[#111827] hover:text-white dark:hover:bg-[#7C4DFF] text-[#111827] dark:text-white rounded-xl text-xs font-semibold transition-colors"
                     >
                       {suggestion.action}
                       <ArrowRight className="w-3.5 h-3.5" />

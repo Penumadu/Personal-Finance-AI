@@ -17,7 +17,6 @@ import {
   EyeOff,
   ShieldCheck,
   Sparkles,
-  TrendingUp,
   Loader2,
   CheckCircle2,
   Compass,
@@ -107,134 +106,138 @@ const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex bg-slate-50 text-slate-900">
-      {/* Left Showcase Panel (Desktop) */}
-      <div className="hidden lg:flex lg:w-[52%] relative bg-slate-950 text-white flex-col justify-between p-12 overflow-hidden">
-        {/* Subtle Gradient Mesh & Grid */}
-        <div
-          className="absolute inset-0 opacity-20"
-          style={{
-            backgroundImage:
-              'radial-gradient(circle at 1px 1px, rgba(148, 163, 184, 0.25) 1px, transparent 0)',
-            backgroundSize: '28px 28px',
-          }}
-        />
-        <div className="absolute -top-24 -left-24 w-96 h-96 bg-blue-600/30 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute bottom-0 right-0 w-[28rem] h-[28rem] bg-indigo-600/25 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute top-1/2 left-1/3 w-72 h-72 bg-emerald-500/15 rounded-full blur-3xl pointer-events-none" />
-
-        {/* Brand Header */}
-        <div className="relative z-10 flex items-center gap-3">
-          <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-blue-500/30 ring-1 ring-white/20">
-            <DollarSign className="w-6 h-6 text-white" />
+    <div className="min-h-screen flex bg-[#ECEEF2] bento-frame text-[#111827] p-4 sm:p-6 lg:p-8 gap-6 items-stretch">
+      {/* Left Bento Analytics Showcase (Desktop) */}
+      <div className="hidden lg:flex lg:w-[54%] flex-col justify-between p-6">
+        {/* Brand Mark */}
+        <div className="flex items-center gap-3">
+          <div className="relative w-10 h-10 rounded-2xl bg-[#111827] text-white flex items-center justify-center shadow-sm">
+            <DollarSign className="w-5 h-5" />
+            <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#FF4A22] ring-2 ring-[#ECEEF2]" />
           </div>
           <div>
-            <span className="text-xl font-heading font-bold tracking-tight text-white">FinanceAI</span>
-            <p className="text-[11px] font-medium text-blue-400 uppercase tracking-widest">
-              Personal Wealth Platform
-            </p>
+            <span className="text-lg font-heading font-semibold tracking-[-0.02em] text-[#111827]">
+              FinanceAI
+            </span>
+            <p className="text-[11px] text-slate-500">Executive Household Command Center</p>
           </div>
         </div>
 
-        {/* Hero Copy + Glassmorphic Portfolio Preview */}
-        <div className="relative z-10 max-w-lg space-y-8 my-auto">
-          <div className="space-y-4">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/10 text-xs font-medium text-blue-200 backdrop-blur-sm">
-              <Sparkles className="w-3.5 h-3.5 text-blue-400" />
-              AI-Powered Financial Intelligence
-            </div>
-            <h2 className="text-4xl xl:text-[2.75rem] font-heading font-bold leading-[1.12] tracking-tight text-white">
-              Clarity across every mortgage, card, and goal.
-            </h2>
-            <p className="text-slate-400 text-base leading-relaxed">
-              Model Canadian mortgage renewals, optimize debt payoff with Avalanche &amp; Snowball math, and get real-time guidance from your AI advisor.
+        {/* Center Bento Preview Stack */}
+        <div className="max-w-xl space-y-5 my-auto">
+          <div className="space-y-3">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white text-xs font-semibold text-[#7C4DFF] shadow-sm">
+              <Sparkles className="w-3.5 h-3.5" />
+              Solvency · Cash-Flow Funnels · Live Market Sync
+            </span>
+            <h1 className="text-4xl xl:text-[2.65rem] font-heading font-semibold leading-[1.12] tracking-[-0.03em] text-[#111827]">
+              Every dollar, mortgage, and stock in one Bento workspace.
+            </h1>
+            <p className="text-slate-600 text-sm sm:text-base leading-relaxed">
+              Analyze Canadian mortgage renewals, TFSA/RRSP tax shelters, live stock holdings, and debt payoff velocity with institutional clarity.
             </p>
           </div>
 
-          {/* Preview Widget */}
-          <div className="rounded-2xl bg-white/[0.06] border border-white/10 backdrop-blur-xl p-5 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-xs text-slate-400 font-medium">Projected Net Worth</p>
-                <p className="text-2xl font-heading font-bold text-white mt-0.5">$482,400</p>
+          {/* Live Outcrowd Bento Preview Card */}
+          <div className="grid grid-cols-12 gap-4">
+            {/* Editorial KPI Preview */}
+            <div className="col-span-7 saas-card p-5">
+              <span className="text-xs text-slate-500">Projected Net Worth</span>
+              <p className="text-3xl font-normal tracking-[-0.03em] text-[#111827] tabular-nums mt-1.5">
+                $698,400
+              </p>
+              <div className="flex items-center gap-2 mt-3">
+                <span className="px-2 py-0.5 rounded-md bg-[#EAFBF0] text-[#16A34A] text-[11px] font-semibold">
+                  ▲ 12.4%
+                </span>
+                <span className="text-[11px] text-slate-400">vs prior year</span>
               </div>
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 text-xs font-semibold border border-emerald-500/20">
-                <TrendingUp className="w-3.5 h-3.5" /> +12.4% YTD
-              </span>
+
+              {/* Mini Striped Purple Bar */}
+              <div className="mt-4 pt-3.5 border-t border-slate-100 space-y-2">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-slate-500">Savings Velocity</span>
+                  <span className="px-2 py-0.5 rounded-full bg-[#111827] text-white font-semibold">
+                    +24.3%
+                  </span>
+                </div>
+                <div className="w-full h-3 rounded-md bg-[#E5DFFE] overflow-hidden">
+                  <div className="h-full w-[74%] hatch-purple-bar rounded-r-md" />
+                </div>
+              </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-3 pt-2 border-t border-white/10">
-              <div>
-                <p className="text-[11px] text-slate-400">Health Score</p>
-                <p className="text-sm font-bold text-white mt-0.5">88 / 100</p>
-              </div>
-              <div>
-                <p className="text-[11px] text-slate-400">Monthly Surplus</p>
-                <p className="text-sm font-bold text-emerald-400 mt-0.5">+$3,120</p>
-              </div>
-              <div>
-                <p className="text-[11px] text-slate-400">Refi Savings</p>
-                <p className="text-sm font-bold text-blue-300 mt-0.5">$410/mo</p>
+            {/* Mini Funnel Preview */}
+            <div className="col-span-5 saas-card p-5 flex flex-col justify-between">
+              <span className="text-xs font-semibold text-[#111827]">Cash-Flow Funnel</span>
+              <div className="grid grid-cols-3 gap-2 items-end h-28 mt-3">
+                <div className="h-full rounded-xl bg-[#FCEEE9] flex items-end justify-center pb-2 text-[10px] font-semibold">
+                  100%
+                </div>
+                <div className="h-full rounded-xl hatch-funnel flex items-end">
+                  <div className="w-full h-[76%] rounded-xl bg-[#FF4A22] flex items-end justify-center pb-2 text-[10px] font-semibold text-white">
+                    76%
+                  </div>
+                </div>
+                <div className="h-full rounded-xl hatch-funnel flex items-end">
+                  <div className="w-full h-[42%] rounded-xl bg-[#FF4A22] flex items-end justify-center pb-2 text-[10px] font-semibold text-white">
+                    28%
+                  </div>
+                </div>
               </div>
             </div>
           </div>
         </div>
 
-        {/* Trust Pillars */}
-        <div className="relative z-10 grid grid-cols-3 gap-4 pt-6 border-t border-white/10 text-xs text-slate-400">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span>Private &amp; encrypted</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-blue-400 shrink-0" />
-            <span>Canadian tax &amp; mortgage math</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-indigo-400 shrink-0" />
-            <span>Gemini AI advisor</span>
-          </div>
+        {/* Bottom Trust Strip */}
+        <div className="flex flex-wrap items-center gap-6 text-xs text-slate-500">
+          <span className="flex items-center gap-1.5">
+            <ShieldCheck className="w-4 h-4 text-[#16A34A]" /> Private &amp; encrypted
+          </span>
+          <span className="flex items-center gap-1.5">
+            <CheckCircle2 className="w-4 h-4 text-[#1D9BF0]" /> Canadian mortgage &amp; BoC math
+          </span>
+          <span className="flex items-center gap-1.5">
+            <Sparkles className="w-4 h-4 text-[#7C4DFF]" /> Gemini AI advisor
+          </span>
         </div>
       </div>
 
-      {/* Right Authentication Panel */}
-      <div className="flex-1 flex flex-col justify-center items-center p-6 sm:p-10 bg-white">
-        <div className="w-full max-w-md space-y-7">
-          {/* Mobile Brand Header */}
+      {/* Right White Bento Authentication Card */}
+      <div className="flex-1 flex flex-col justify-center items-center saas-card p-6 sm:p-10 lg:p-12">
+        <div className="w-full max-w-md space-y-6">
+          {/* Mobile Brand */}
           <div className="flex lg:hidden items-center justify-center gap-3">
-            <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center shadow-lg shadow-blue-500/20">
-              <DollarSign className="w-6 h-6 text-white" />
+            <div className="relative w-10 h-10 rounded-2xl bg-[#111827] text-white flex items-center justify-center">
+              <DollarSign className="w-5 h-5" />
+              <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#FF4A22]" />
             </div>
-            <div>
-              <h1 className="text-2xl font-heading font-bold text-slate-900 tracking-tight">FinanceAI</h1>
-              <p className="text-[11px] font-semibold text-blue-600 uppercase tracking-wider">AI-Powered Advisor</p>
-            </div>
+            <span className="text-xl font-heading font-semibold text-[#111827]">FinanceAI</span>
           </div>
 
-          {/* Heading */}
           <div className="text-center lg:text-left">
-            <h2 className="text-2xl sm:text-3xl font-heading font-bold text-slate-900 tracking-tight">
-              {isLogin ? 'Welcome back' : 'Create your account'}
+            <h2 className="text-2xl sm:text-[28px] font-heading font-semibold text-[#111827] tracking-[-0.02em]">
+              {isLogin ? 'Welcome back' : 'Create your workspace'}
             </h2>
-            <p className="text-sm text-slate-500 mt-1.5">
+            <p className="text-sm text-slate-500 mt-1">
               {isLogin
-                ? 'Sign in to access your financial dashboard and AI insights.'
-                : 'Start tracking your net worth, mortgages, and debt payoff plan.'}
+                ? 'Sign in to open your household balance sheet and analytics.'
+                : 'Start tracking net worth, mortgages, stocks, and debt payoff.'}
             </p>
           </div>
 
           {/* Segmented Mode Switcher */}
-          <div className="grid grid-cols-2 p-1 bg-slate-100 rounded-xl border border-slate-200/70">
+          <div className="grid grid-cols-2 p-1 bg-[#F4F5F8] rounded-2xl">
             <button
               type="button"
               onClick={() => {
                 setIsLogin(true);
                 setError('');
               }}
-              className={`py-2 text-sm font-semibold rounded-lg transition-all ${
+              className={`py-2 text-xs sm:text-sm font-semibold rounded-xl transition-all ${
                 isLogin
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-500 hover:text-slate-800'
+                  ? 'bg-white text-[#111827] shadow-sm'
+                  : 'text-slate-500 hover:text-[#111827]'
               }`}
             >
               Sign In
@@ -245,34 +248,32 @@ const LoginPage: React.FC = () => {
                 setIsLogin(false);
                 setError('');
               }}
-              className={`py-2 text-sm font-semibold rounded-lg transition-all ${
+              className={`py-2 text-xs sm:text-sm font-semibold rounded-xl transition-all ${
                 !isLogin
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-500 hover:text-slate-800'
+                  ? 'bg-white text-[#111827] shadow-sm'
+                  : 'text-slate-500 hover:text-[#111827]'
               }`}
             >
               Create Account
             </button>
           </div>
 
-          {/* Error Alert */}
           {error && (
-            <div className="bg-red-50 border border-red-200 text-red-700 text-sm px-4 py-3 rounded-xl">
+            <div className="bg-[#FEECE9] border border-[#FBC9BE] text-[#C83212] text-xs sm:text-sm px-4 py-3 rounded-2xl">
               {error}
             </div>
           )}
 
-          {/* Form */}
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1.5">Email Address</label>
-              <div className="relative group">
-                <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-blue-600 transition-colors" />
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Email Address</label>
+              <div className="relative">
+                <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                 <input
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full bg-white border border-slate-200 rounded-xl py-2.5 pl-10 pr-4 text-sm text-slate-900 placeholder:text-slate-400 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-600 outline-none transition-all"
+                  className="w-full bg-[#F8F9FB] border border-slate-200 rounded-2xl py-2.5 pl-10 pr-4 text-sm text-[#111827] placeholder:text-slate-400 focus:bg-white focus:border-[#7C4DFF] outline-none transition-all"
                   placeholder="name@example.com"
                   required
                 />
@@ -281,16 +282,16 @@ const LoginPage: React.FC = () => {
 
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-sm font-medium text-slate-700">Password</label>
-                {!isLogin && <span className="text-xs text-slate-400">Min. 6 characters</span>}
+                <label className="block text-xs font-semibold text-slate-700">Password</label>
+                {!isLogin && <span className="text-[11px] text-slate-400">Min. 6 characters</span>}
               </div>
-              <div className="relative group">
-                <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-blue-600 transition-colors" />
+              <div className="relative">
+                <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                 <input
                   type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full bg-white border border-slate-200 rounded-xl py-2.5 pl-10 pr-11 text-sm text-slate-900 placeholder:text-slate-400 focus:ring-4 focus:ring-blue-500/10 focus:border-blue-600 outline-none transition-all"
+                  className="w-full bg-[#F8F9FB] border border-slate-200 rounded-2xl py-2.5 pl-10 pr-11 text-sm text-[#111827] placeholder:text-slate-400 focus:bg-white focus:border-[#7C4DFF] outline-none transition-all"
                   placeholder="••••••••"
                   required
                   minLength={isLogin ? undefined : 6}
@@ -298,7 +299,7 @@ const LoginPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 transition-colors"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600"
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -309,7 +310,7 @@ const LoginPage: React.FC = () => {
             <button
               type="submit"
               disabled={loading}
-              className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-semibold py-2.5 rounded-xl transition-all shadow-lg shadow-blue-600/20 flex items-center justify-center gap-2 group disabled:opacity-60 disabled:cursor-not-allowed"
+              className="w-full bg-[#111827] hover:opacity-95 text-white font-semibold py-2.5 rounded-2xl transition-opacity flex items-center justify-center gap-2 text-sm disabled:opacity-60"
             >
               {loading ? (
                 <>
@@ -319,28 +320,26 @@ const LoginPage: React.FC = () => {
               ) : (
                 <>
                   <span>{isLogin ? 'Sign In' : 'Create Account'}</span>
-                  <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+                  <ArrowRight className="w-4 h-4" />
                 </>
               )}
             </button>
           </form>
 
-          {/* Divider */}
           <div className="relative">
             <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-slate-200" />
+              <div className="w-full border-t border-slate-100" />
             </div>
-            <div className="relative flex justify-center text-xs uppercase tracking-wider">
+            <div className="relative flex justify-center text-[11px] uppercase tracking-wider">
               <span className="bg-white px-3 text-slate-400 font-medium">Or continue with</span>
             </div>
           </div>
 
-          {/* Alternative Actions */}
-          <div className="space-y-3">
+          <div className="space-y-2.5">
             <button
               type="button"
               onClick={handleGoogleSignIn}
-              className="w-full flex items-center justify-center gap-2.5 bg-white border border-slate-200 hover:bg-slate-50 hover:border-slate-300 text-slate-700 font-medium text-sm py-2.5 rounded-xl transition-all"
+              className="w-full flex items-center justify-center gap-2.5 bg-white border border-slate-200 hover:bg-[#F8F9FB] text-[#111827] font-medium text-sm py-2.5 rounded-2xl transition-colors"
             >
               <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
                 <path
@@ -367,19 +366,19 @@ const LoginPage: React.FC = () => {
               type="button"
               onClick={handleGuestLogin}
               disabled={guestLoading}
-              className="w-full flex items-center justify-between px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl transition-all text-sm font-medium disabled:opacity-60"
+              className="w-full flex items-center justify-between px-4 py-2.5 bg-[#F4F5F8] hover:bg-[#EAECEF] text-[#111827] rounded-2xl transition-colors text-sm font-semibold disabled:opacity-60"
             >
               <span className="flex items-center gap-2">
-                <Compass className="w-4 h-4 text-blue-400" />
+                <Compass className="w-4 h-4 text-[#FF4A22]" />
                 {guestLoading ? 'Loading Demo...' : 'Explore Live Demo (Guest)'}
               </span>
-              <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/15 text-blue-200 font-semibold">
+              <span className="text-[11px] px-2 py-0.5 rounded-md bg-[#EAFBF0] text-[#16A34A] font-semibold">
                 Instant
               </span>
             </button>
           </div>
 
-          <p className="text-center text-xs text-slate-400 leading-relaxed">
+          <p className="text-center text-xs text-slate-400">
             Guest mode loads a pre-populated sample portfolio saved locally in your browser.
           </p>
         </div>

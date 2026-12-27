@@ -9,12 +9,12 @@ interface PageHeaderProps {
   actions?: React.ReactNode;
 }
 
-const ACCENT_CLASSES: Record<NonNullable<PageHeaderProps['accent']>, string> = {
-  blue: 'bg-blue-50 text-blue-600 ring-1 ring-blue-100 dark:bg-blue-950/60 dark:text-blue-300 dark:ring-blue-900/60',
-  emerald: 'bg-emerald-50 text-emerald-600 ring-1 ring-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-900/60',
-  purple: 'bg-violet-50 text-violet-600 ring-1 ring-violet-100 dark:bg-violet-950/60 dark:text-violet-300 dark:ring-violet-900/60',
-  indigo: 'bg-indigo-50 text-indigo-600 ring-1 ring-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300 dark:ring-indigo-900/60',
-  amber: 'bg-amber-50 text-amber-600 ring-1 ring-amber-100 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-900/60',
+const ACCENT_ICON_COLOR: Record<NonNullable<PageHeaderProps['accent']>, string> = {
+  blue: 'text-[#1D9BF0]',
+  emerald: 'text-[#16A34A]',
+  purple: 'text-[#7C4DFF]',
+  indigo: 'text-[#7C4DFF]',
+  amber: 'text-[#FF4A22]',
 };
 
 export const PageHeader: React.FC<PageHeaderProps> = ({
@@ -28,21 +28,23 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
       <div className="flex items-center gap-3.5 min-w-0">
         <div
-          className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${ACCENT_CLASSES[accent]}`}
+          className={`w-11 h-11 rounded-2xl bg-white dark:bg-[#131722] border border-white/90 dark:border-slate-800 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.08)] flex items-center justify-center shrink-0 ${ACCENT_ICON_COLOR[accent]}`}
           aria-hidden="true"
         >
           <Icon className="w-5 h-5" />
         </div>
         <div className="min-w-0">
-          <h2 className="text-xl sm:text-2xl font-heading font-bold text-slate-900 dark:text-slate-50 tracking-tight truncate">
+          <h2 className="text-xl sm:text-[22px] font-heading font-semibold text-[#111827] dark:text-slate-50 tracking-[-0.02em] truncate">
             {title}
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+          <p className="text-xs sm:text-[13px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
             {subtitle}
           </p>
         </div>
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto shrink-0">{actions}</div>}
+      {actions && (
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto shrink-0">{actions}</div>
+      )}
     </div>
   );
 };
@@ -66,7 +68,7 @@ export function SegmentedTabs<T extends string>({
   return (
     <div
       role="tablist"
-      className="inline-flex p-1.5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-[0_1px_3px_rgba(15,23,42,0.03)] overflow-x-auto no-scrollbar max-w-full"
+      className="inline-flex p-1 bg-white dark:bg-[#131722] rounded-2xl border border-white/90 dark:border-slate-800 shadow-[0_4px_16px_-6px_rgba(15,23,42,0.06)] overflow-x-auto no-scrollbar max-w-full"
     >
       {tabs.map((tab) => {
         const active = tab.id === activeTab;
@@ -77,10 +79,10 @@ export function SegmentedTabs<T extends string>({
             type="button"
             aria-selected={active}
             onClick={() => onChange(tab.id)}
-            className={`px-4 py-1.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all duration-150 ${
+            className={`px-4 py-1.5 rounded-xl text-xs sm:text-[13px] font-semibold whitespace-nowrap transition-all duration-150 ${
               active
-                ? 'bg-slate-900 dark:bg-indigo-600 text-white shadow-sm'
-                : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                ? 'bg-[#111827] dark:bg-[#7C4DFF] text-white shadow-sm'
+                : 'text-slate-500 dark:text-slate-400 hover:text-[#111827] dark:hover:text-slate-200'
             }`}
           >
             {tab.label}

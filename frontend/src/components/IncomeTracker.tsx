@@ -12,9 +12,14 @@ import {
   Cell,
   Legend,
 } from 'recharts';
-import { DollarSign, Plus, Trash2, Pencil, Percent, Users } from 'lucide-react';
+import { DollarSign, Plus, Trash2, Pencil, Percent, Users, Briefcase } from 'lucide-react';
 import Card from './ui/Card';
 import { PageHeader } from './ui/PageHeader';
+import {
+  BentoKpiStrip,
+  BentoFunnelCard,
+  BentoChannelBarsCard,
+} from './ui/BentoPrimitives';
 import { Modal } from './ui/Modal';
 import { ChartTooltip } from './ui/ChartTooltip';
 import { useFinance, IncomeItem } from '../context/FinanceContext';
@@ -184,7 +189,7 @@ const IncomeTracker: React.FC = () => {
           <button
             type="button"
             onClick={openAddModal}
-            className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2 bg-slate-900 dark:bg-blue-600 text-white text-sm font-semibold rounded-lg hover:bg-slate-800 dark:hover:bg-blue-700 transition-colors"
+            className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2 bg-[#111827] dark:bg-[#7C4DFF] text-white text-xs sm:text-sm font-semibold rounded-2xl hover:opacity-95 transition-opacity shadow-sm"
           >
             <Plus className="w-4 h-4" aria-hidden="true" />
             <span>Add Income</span>
@@ -192,40 +197,110 @@ const IncomeTracker: React.FC = () => {
         }
       />
 
-      {/* Executive KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            Monthly Take-Home (Net)
-          </p>
-          <p className="text-lg sm:text-2xl font-heading font-bold tabular-nums text-emerald-700 dark:text-emerald-400 mt-1.5">
-            {formatMoney(totalNetMonthly, currency)}
-          </p>
-        </div>
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            Annual Take-Home (Net)
-          </p>
-          <p className="text-lg sm:text-2xl font-heading font-bold tabular-nums text-blue-700 dark:text-blue-400 mt-1.5">
-            {formatMoney(totalNetAnnual, currency)}
-          </p>
-        </div>
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            Est. Monthly Tax
-          </p>
-          <p className="text-lg sm:text-2xl font-heading font-bold tabular-nums text-amber-700 dark:text-amber-400 mt-1.5">
-            {formatMoney(totalTaxMonthly, currency)}
-          </p>
-        </div>
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            Income Sources
-          </p>
-          <p className="text-lg sm:text-2xl font-heading font-bold tabular-nums text-slate-900 dark:text-slate-50 mt-1.5">
-            {sources.length}
-          </p>
-        </div>
+      {/* Outcrowd Editorial Split Multi-Metric KPI Strip */}
+      <BentoKpiStrip
+        items={[
+          {
+            label: 'Monthly Take-Home (Net)',
+            value: formatMoney(totalNetMonthly, currency),
+            badge: `${totalGrossMonthly > 0 ? ((totalNetMonthly / totalGrossMonthly) * 100).toFixed(1) : '100.0'}%`,
+            badgeTone: 'up',
+            caption: 'net retention',
+          },
+          {
+            label: 'Annual Take-Home',
+            value: formatMoney(totalNetAnnual, currency),
+            badge: `${sources.length} stream${sources.length === 1 ? '' : 's'}`,
+            badgeTone: 'purple',
+            caption: 'after-tax run rate',
+          },
+          {
+            label: 'Monthly Gross Income',
+            value: formatMoney(totalGrossMonthly, currency),
+            badge: preferences.useNetIncome ? 'Net active' : 'Gross active',
+            badgeTone: 'neutral',
+            caption: `${formatMoney(totalGrossMonthly * 12, currency)}/yr`,
+          },
+          {
+            label: 'Est. Monthly Tax',
+            value: formatMoney(totalTaxMonthly, currency),
+            badge: `${totalGrossMonthly > 0 ? ((totalTaxMonthly / totalGrossMonthly) * 100).toFixed(1) : '0.0'}%`,
+            badgeTone: totalTaxMonthly > 0 ? 'down' : 'neutral',
+            caption: 'blended tax rate',
+          },
+        ]}
+      />
+
+      {/* Outcrowd Income Tax Funnel + Striped Purple Stream Channel Chart */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <BentoFunnelCard
+          className="lg:col-span-7"
+          title="Gross-to-Paycheque Conversion Funnel"
+          insightNote={
+            <>
+              Blended tax deduction across {sources.length} source{sources.length === 1 ? '' : 's'} is{' '}
+              <strong>
+                {totalGrossMonthly > 0 ? ((totalTaxMonthly / totalGrossMonthly) * 100).toFixed(1) : '0.0'}%
+              </strong>{' '}
+              ({formatMoney(totalTaxMonthly * 12, currency)}/yr).
+            </>
+          }
+          stages={(() => {
+            const base = Math.max(1, totalGrossMonthly);
+            const biWeeklyNet = (totalNetAnnual / 26);
+            const weeklyNet = (totalNetAnnual / 52);
+            return [
+              {
+                id: 'gross-mo',
+                label: 'Gross / Mo',
+                valueFormatted: formatMoney(totalGrossMonthly, currency),
+                heightPct: 100,
+                isBaseline: true,
+              },
+              {
+                id: 'net-mo',
+                label: 'Net / Mo',
+                valueFormatted: formatMoney(totalNetMonthly, currency),
+                heightPct: Math.max(48, Math.min(88, (totalNetMonthly / base) * 100)),
+                dropLabel: `${((totalTaxMonthly / base) * 100).toFixed(1)}% tax`,
+              },
+              {
+                id: 'biweekly',
+                label: 'Bi-Weekly Net',
+                valueFormatted: formatMoney(biWeeklyNet, currency),
+                heightPct: Math.max(34, Math.min(62, (biWeeklyNet / base) * 100)),
+                dropLabel: '26x / yr',
+              },
+              {
+                id: 'weekly',
+                label: 'Weekly Net',
+                valueFormatted: formatMoney(weeklyNet, currency),
+                heightPct: Math.max(22, Math.min(40, (weeklyNet / base) * 100)),
+                dropLabel: '52x / yr',
+              },
+            ];
+          })()}
+        />
+
+        <BentoChannelBarsCard
+          className="lg:col-span-5"
+          title="Net Pay by Stream"
+          currency={currency}
+          emptyText="No income streams added yet."
+          rows={sources.slice(0, 5).map((src) => {
+            const b = getIncomeItemTaxBreakdown(src, effectiveTaxRate, true);
+            const share = totalNetMonthly > 0 ? (b.netMonthly / totalNetMonthly) * 100 : 0;
+            return {
+              id: src.id,
+              label: src.source_name,
+              value: Math.round(b.netMonthly),
+              badge: `${share.toFixed(1)}%`,
+              icon: Briefcase,
+              iconTone: 'text-[#7C4DFF] bg-violet-50 dark:bg-violet-950/70 dark:text-violet-300',
+              onClick: () => openEditModal(src),
+            };
+          })}
+        />
       </div>
 
       {/* Default Tax Rate & After-Tax Estimator */}

@@ -29,6 +29,10 @@ import Card from './ui/Card';
 import { PageHeader, SegmentedTabs } from './ui/PageHeader';
 import { Modal } from './ui/Modal';
 import { ChartTooltip } from './ui/ChartTooltip';
+import {
+  BentoKpiStrip,
+  BentoChannelBarsCard,
+} from './ui/BentoPrimitives';
 import { useFinance, DebtItem, CreditCardItem } from '../context/FinanceContext';
 import { calculateFamilyCashFlow, formatMoney } from '../lib/financeMath';
 
@@ -509,14 +513,14 @@ const DebtPayoffPlanner: React.FC<DebtPayoffPlannerProps> = ({ initialTab = 'pay
             <button
               type="button"
               onClick={openAddCard}
-              className="inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+              className="inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-2xl bg-white dark:bg-[#131722] border border-white/90 dark:border-slate-800 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] text-[#111827] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
             >
-              <Plus className="w-4 h-4" aria-hidden="true" /> Add Card
+              <Plus className="w-4 h-4 text-[#7C4DFF]" aria-hidden="true" /> Add Card
             </button>
             <button
               type="button"
               onClick={() => openAddDebt('car')}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold rounded-xl bg-slate-900 dark:bg-indigo-600 text-white hover:opacity-95 transition-opacity shadow-sm"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold rounded-2xl bg-[#111827] dark:bg-[#7C4DFF] text-white hover:opacity-95 transition-opacity shadow-sm"
             >
               <Plus className="w-4 h-4" aria-hidden="true" /> Add Loan / LOC
             </button>
@@ -524,51 +528,75 @@ const DebtPayoffPlanner: React.FC<DebtPayoffPlannerProps> = ({ initialTab = 'pay
         }
       />
 
-      {/* Unified KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="saas-card p-4 sm:p-5">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Non-Mortgage Debt</p>
-          <p className="text-xl sm:text-2xl font-heading font-bold tabular-nums text-slate-900 dark:text-white mt-1">
-            {formatMoney(totalLoanDebt + totalCardDebt, currency)}
-          </p>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-            Loans {formatMoney(totalLoanDebt, currency)} · Cards {formatMoney(totalCardDebt, currency)}
-          </p>
-        </div>
-        <div className="saas-card p-4 sm:p-5">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Credit Utilization</p>
-          <p
-            className={`text-xl sm:text-2xl font-heading font-bold tabular-nums mt-1 ${
-              overallUtilization <= 30
-                ? 'text-emerald-600 dark:text-emerald-400'
-                : 'text-red-600 dark:text-red-400'
-            }`}
-          >
-            {overallUtilization.toFixed(1)}%
-          </p>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-            Limit {formatMoney(totalCardLimit, currency)} (target &lt;30%)
-          </p>
-        </div>
-        <div className="saas-card p-4 sm:p-5">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Weighted Card APR</p>
-          <p className="text-xl sm:text-2xl font-heading font-bold tabular-nums text-amber-600 dark:text-amber-400 mt-1">
-            {weightedCardApr.toFixed(2)}%
-          </p>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-            Est. card interest {formatMoney((totalCardDebt * weightedCardApr) / 100 / 12, currency)}/mo
-          </p>
-        </div>
-        <div className="saas-card p-4 sm:p-5">
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Required Minimums</p>
-          <p className="text-xl sm:text-2xl font-heading font-bold tabular-nums text-indigo-600 dark:text-indigo-400 mt-1">
-            {formatMoney(cashFlow.debtPaymentsMonthly, currency)}/mo
-          </p>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-            Max sustainable: {formatMoney(maxAffordableDebtBudget, currency)}/mo
-          </p>
-        </div>
-      </div>
+      {/* Outcrowd Editorial Split Multi-Metric KPI Strip */}
+      <BentoKpiStrip
+        items={[
+          {
+            label: 'Non-Mortgage Debt',
+            value: formatMoney(totalLoanDebt + totalCardDebt, currency),
+            badge: `${combinedDebts.length} acct${combinedDebts.length === 1 ? '' : 's'}`,
+            badgeTone: 'purple',
+            caption: `Loans ${formatMoney(totalLoanDebt, currency)} · Cards ${formatMoney(totalCardDebt, currency)}`,
+          },
+          {
+            label: 'Credit Utilization',
+            value: `${overallUtilization.toFixed(1)}%`,
+            badge: overallUtilization <= 30 ? 'Healthy' : 'High',
+            badgeTone: overallUtilization <= 30 ? 'up' : 'down',
+            caption: `limit ${formatMoney(totalCardLimit, currency)}`,
+          },
+          {
+            label: 'Weighted Card APR',
+            value: `${weightedCardApr.toFixed(2)}%`,
+            badge: `${formatMoney((totalCardDebt * weightedCardApr) / 100 / 12, currency)}/mo`,
+            badgeTone: weightedCardApr > 15 ? 'down' : 'neutral',
+            caption: 'interest burn',
+          },
+          {
+            label: 'Required Minimums',
+            value: `${formatMoney(cashFlow.debtPaymentsMonthly, currency)}/mo`,
+            badge: `Max ${formatMoney(maxAffordableDebtBudget, currency)}`,
+            badgeTone: 'neutral',
+            caption: 'sustainable budget',
+          },
+        ]}
+      />
+
+      {/* Outcrowd Striped Purple Debt-by-Balance Channel Chart */}
+      {combinedDebts.length > 0 && (
+        <BentoChannelBarsCard
+          title="Non-Mortgage Balances Ranked by APR"
+          currency={currency}
+          insightNote={
+            <>
+              Directing extra payments to the highest-APR balance first (<strong>Avalanche</strong>) eliminates your{' '}
+              <strong>
+                {Math.max(...combinedDebts.map((d) => parseFloat(d.interest_rate) || 0)).toFixed(1)}%
+              </strong>{' '}
+              interest drag fastest.
+            </>
+          }
+          rows={[...combinedDebts]
+            .sort((a, b) => (parseFloat(b.interest_rate) || 0) - (parseFloat(a.interest_rate) || 0))
+            .slice(0, 5)
+            .map((d) => {
+              const rateNum = parseFloat(d.interest_rate) || 0;
+              const balNum = parseFloat(d.balance) || 0;
+              return {
+                id: d.id,
+                label: d.name,
+                value: Math.round(balNum),
+                badge: `${rateNum.toFixed(1)}% APR`,
+                icon: d.isCard ? CreditCard : DollarSign,
+                iconTone:
+                  rateNum >= 15
+                    ? 'text-[#FF4A22] bg-orange-50 dark:bg-orange-950/60'
+                    : 'text-[#7C4DFF] bg-violet-50 dark:bg-violet-950/60',
+                onClick: () => setActiveTab(d.isCard ? 'cards' : 'loans'),
+              };
+            })}
+        />
+      )}
 
       <SegmentedTabs
         tabs={[

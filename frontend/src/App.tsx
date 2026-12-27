@@ -280,7 +280,7 @@ const AppContent: React.FC = () => {
   });
 
   return (
-    <div className="min-h-screen bg-[#F4F6F9] dark:bg-[#0B0F19] font-sans text-slate-900 dark:text-slate-100 selection:bg-indigo-200 dark:selection:bg-indigo-900 flex transition-colors duration-200">
+    <div className="min-h-screen bg-[#ECEEF2] dark:bg-[#0B0E14] bento-frame font-sans text-[#111827] dark:text-slate-100 selection:bg-violet-200 dark:selection:bg-violet-900 flex transition-colors duration-200">
       <input
         ref={restoreInputRef}
         type="file"
@@ -289,30 +289,31 @@ const AppContent: React.FC = () => {
         onChange={handleImportBackup}
       />
 
-      {/* Outcrowd Left Sidebar Rail */}
-      <aside className="hidden lg:flex w-64 shrink-0 flex-col justify-between bg-white dark:bg-slate-900 border-r border-slate-200/75 dark:border-slate-800/90 sticky top-0 h-screen px-4 py-5 select-none">
+      {/* Outcrowd Floating Bento Left Sidebar Dock */}
+      <aside className="hidden lg:flex w-[252px] shrink-0 flex-col justify-between bg-white dark:bg-[#131722] border border-white/90 dark:border-slate-800/90 rounded-[24px] shadow-[0_10px_28px_-10px_rgba(15,23,42,0.07),0_1px_3px_rgba(15,23,42,0.03)] sticky top-3.5 my-3.5 ml-3.5 h-[calc(100vh-1.75rem)] px-4 py-5 select-none">
         <div className="space-y-6">
           {/* Brand Header */}
           <div className="flex items-center justify-between px-2">
             <div className="flex items-center gap-3">
               <div
-                className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shadow-indigo-500/20"
+                className="relative w-9 h-9 rounded-2xl bg-[#111827] dark:bg-[#7C4DFF] text-white flex items-center justify-center shadow-sm"
                 aria-hidden="true"
               >
-                <DollarSign className="w-5 h-5" />
+                <DollarSign className="w-4 h-4" />
+                <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#FF4A22] ring-2 ring-white dark:ring-[#131722]" />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-base font-heading font-bold text-slate-900 dark:text-white tracking-tight">
+                  <span className="text-base font-heading font-semibold text-[#111827] dark:text-white tracking-[-0.02em]">
                     FinanceAI
                   </span>
                   {user.isAnonymous && (
-                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-amber-50 text-amber-700 ring-1 ring-amber-200/80 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-900/60">
+                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-[#FCEEE9] text-[#FF4A22] dark:bg-orange-950/60 dark:text-orange-300">
                       Demo
                     </span>
                   )}
                 </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[140px]">
+                <p className="text-[11px] text-slate-400 truncate max-w-[140px]">
                   {preferences.householdName}
                 </p>
               </div>
@@ -323,7 +324,7 @@ const AppContent: React.FC = () => {
           <nav className="space-y-5" aria-label="Primary Sidebar">
             {navGroups.map((group) => (
               <div key={group.heading}>
-                <p className="px-3 mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                <p className="px-3 mb-2 text-[11px] font-medium text-slate-400 dark:text-slate-500">
                   {group.heading}
                 </p>
                 <div className="space-y-1">
@@ -337,10 +338,10 @@ const AppContent: React.FC = () => {
                         key={item.id}
                         type="button"
                         onClick={() => setCurrentPage(item.id)}
-                        className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-left text-[13px] transition-all duration-150 group ${
+                        className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl text-left text-[13px] transition-all duration-150 group ${
                           active
-                            ? 'bg-slate-900 dark:bg-indigo-600 text-white font-semibold shadow-sm'
-                            : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100/90 dark:hover:bg-slate-800/70 hover:text-slate-900 dark:hover:text-white font-medium'
+                            ? 'bg-[#111827] dark:bg-[#7C4DFF] text-white font-semibold shadow-sm'
+                            : 'text-slate-600 dark:text-slate-400 hover:bg-[#F4F5F8] dark:hover:bg-slate-800/70 hover:text-[#111827] dark:hover:text-white font-medium'
                         }`}
                       >
                         <span className="flex items-center gap-3 min-w-0">
@@ -348,21 +349,21 @@ const AppContent: React.FC = () => {
                             className={`w-4 h-4 shrink-0 ${
                               active
                                 ? 'text-white'
-                                : 'text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-200'
+                                : 'text-slate-400 group-hover:text-[#111827] dark:group-hover:text-slate-200'
                             }`}
                           />
                           <span className="truncate">{item.label}</span>
                         </span>
                         {item.badge && (
                           <span
-                            className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
+                            className={`text-[10px] font-semibold px-2 py-0.5 rounded-md shrink-0 tabular-nums ${
                               active
                                 ? 'bg-white/20 text-white'
                                 : item.badgeTone === 'red'
-                                ? 'bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                                ? 'bg-[#FEECE9] text-[#FF4A22] dark:bg-rose-950/60 dark:text-rose-300'
                                 : item.badgeTone === 'emerald'
-                                ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                                : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                                ? 'bg-[#EAFBF0] text-[#16A34A] dark:bg-emerald-950/60 dark:text-emerald-300'
+                                : 'bg-[#F4F5F8] text-slate-600 dark:bg-slate-800 dark:text-slate-300'
                             }`}
                           >
                             {item.badge}
@@ -377,176 +378,188 @@ const AppContent: React.FC = () => {
           </nav>
         </div>
 
-        {/* Bottom Workspace Snapshot & Backup Card */}
+        {/* Bottom Folder-Tab Cash-Flow & Backup Card */}
         <div className="space-y-3">
-          <div className="p-3.5 rounded-2xl bg-[#F4F6F9] dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70">
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                Monthly Cash Flow
-              </span>
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  shellCashFlow.isDeficit ? 'bg-red-500' : 'bg-emerald-500'
-                }`}
-              />
-            </div>
-            <p
-              className={`text-base font-heading font-bold tabular-nums ${
+          <div className="relative pt-2">
+            <div
+              className={`absolute top-0 left-0 w-12 h-3.5 rounded-t-xl ${
                 shellCashFlow.isDeficit
-                  ? 'text-red-600 dark:text-red-400'
-                  : 'text-emerald-600 dark:text-emerald-400'
+                  ? 'bg-[#FFC5B7] dark:bg-rose-900/60'
+                  : 'bg-[#CBEFD8] dark:bg-emerald-900/60'
               }`}
-            >
-              {shellCashFlow.monthlyNetCashFlow > 0 ? '+' : ''}
-              {formatMoney(shellCashFlow.monthlyNetCashFlow, preferences.currency)}/mo
-            </p>
-            <div className="grid grid-cols-2 gap-1.5 mt-3">
-              <button
-                type="button"
-                onClick={handleExportBackup}
-                className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
-                title="Download full JSON backup"
-              >
-                <Download className="w-3 h-3" aria-hidden="true" /> Backup
-              </button>
-              <button
-                type="button"
-                onClick={() => restoreInputRef.current?.click()}
-                className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
-                title="Restore from JSON backup"
-              >
-                <Upload className="w-3 h-3" aria-hidden="true" /> Restore
-              </button>
+              aria-hidden="true"
+            />
+            <div className="relative p-3.5 rounded-2xl bg-[#F4F5F8] dark:bg-slate-800/70 border border-slate-200/60 dark:border-slate-700/70">
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  Monthly Cash Flow
+                </span>
+                <span
+                  className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                    shellCashFlow.isDeficit
+                      ? 'bg-[#FEECE9] text-[#FF4A22]'
+                      : 'bg-[#EAFBF0] text-[#16A34A]'
+                  }`}
+                >
+                  {shellCashFlow.isDeficit ? '▼ Deficit' : '▲ Surplus'}
+                </span>
+              </div>
+              <p className="text-lg font-normal tracking-[-0.02em] tabular-nums text-[#111827] dark:text-white">
+                {shellCashFlow.monthlyNetCashFlow > 0 ? '+' : ''}
+                {formatMoney(shellCashFlow.monthlyNetCashFlow, preferences.currency)}
+                <span className="text-xs text-slate-400">/mo</span>
+              </p>
+              <div className="grid grid-cols-2 gap-1.5 mt-3">
+                <button
+                  type="button"
+                  onClick={handleExportBackup}
+                  className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-xl bg-white dark:bg-[#131722] border border-slate-200/70 dark:border-slate-700 text-[11px] font-semibold text-[#111827] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                  title="Download full JSON backup"
+                >
+                  <Download className="w-3 h-3" aria-hidden="true" /> Backup
+                </button>
+                <button
+                  type="button"
+                  onClick={() => restoreInputRef.current?.click()}
+                  className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-xl bg-white dark:bg-[#131722] border border-slate-200/70 dark:border-slate-700 text-[11px] font-semibold text-[#111827] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+                  title="Restore from JSON backup"
+                >
+                  <Upload className="w-3 h-3" aria-hidden="true" /> Restore
+                </button>
+              </div>
             </div>
           </div>
 
-          <div className="flex items-center justify-between px-2 text-[11px] text-slate-500 dark:text-slate-400">
+          <div className="flex items-center justify-between px-2 text-[11px] text-slate-400">
             <span className="flex items-center gap-1.5">
               <span
                 className={`w-1.5 h-1.5 rounded-full ${
-                  user.isAnonymous ? 'bg-amber-500' : 'bg-emerald-500'
+                  user.isAnonymous ? 'bg-[#FF4A22]' : 'bg-[#16A34A]'
                 }`}
               />
               {user.isAnonymous ? 'Local Storage' : 'Firebase Cloud'}
             </span>
-            <span>{preferences.currency}</span>
+            <span className="font-semibold text-slate-600 dark:text-slate-300">{preferences.currency}</span>
           </div>
         </div>
       </aside>
 
       {/* Main Workspace Column */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Sleek Top SaaS Bar */}
-        <header className="sticky top-0 z-40 h-16 bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border-b border-slate-200/75 dark:border-slate-800/90 px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <div
-              className="lg:hidden w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0"
-              aria-hidden="true"
-            >
-              <DollarSign className="w-4 h-4" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-                <span className="hidden sm:inline font-medium">{preferences.householdName}</span>
-                <span className="hidden sm:inline text-slate-300 dark:text-slate-700">/</span>
-                <span className="font-semibold text-slate-900 dark:text-white truncate">
-                  {PAGE_LABELS[currentPage]}
-                </span>
+        {/* Outcrowd Floating Bento Top Bar */}
+        <div className="sticky top-0 z-40 px-4 sm:px-6 lg:px-7 pt-3.5 pb-1">
+          <header className="h-14 bg-white/95 dark:bg-[#131722]/95 backdrop-blur-md border border-white/90 dark:border-slate-800/90 rounded-[20px] shadow-[0_8px_24px_-10px_rgba(15,23,42,0.07),0_1px_3px_rgba(15,23,42,0.03)] px-4 sm:px-5 flex items-center justify-between gap-4 max-w-[1400px] mx-auto w-full">
+            <div className="flex items-center gap-3 min-w-0">
+              <div
+                className="lg:hidden relative w-8 h-8 rounded-xl bg-[#111827] dark:bg-[#7C4DFF] text-white flex items-center justify-center shrink-0"
+                aria-hidden="true"
+              >
+                <DollarSign className="w-4 h-4" />
+                <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-[#FF4A22]" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 text-xs text-slate-400">
+                  <span className="hidden sm:inline font-medium">{preferences.householdName}</span>
+                  <span className="hidden sm:inline text-slate-300 dark:text-slate-700">/</span>
+                  <span className="font-semibold text-[#111827] dark:text-white truncate">
+                    {PAGE_LABELS[currentPage]}
+                  </span>
+                </div>
               </div>
             </div>
-          </div>
 
-          <div className="flex items-center gap-2 sm:gap-2.5">
-            <button
-              type="button"
-              onClick={() => {
-                setCommandQuery('');
-                setShowCommandPalette(true);
-              }}
-              aria-label="Open quick jump command palette"
-              className="hidden md:flex items-center gap-2.5 px-3.5 py-1.5 text-xs text-slate-500 dark:text-slate-400 bg-[#F4F6F9] dark:bg-slate-800/90 hover:bg-slate-200/60 dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-xl transition-colors w-56 justify-between"
-            >
-              <span className="flex items-center gap-2">
-                <Search className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
-                <span>Search modules...</span>
-              </span>
-              <kbd className="px-1.5 py-0.5 text-[10px] font-semibold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md">
-                ⌘K
-              </kbd>
-            </button>
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setCommandQuery('');
+                  setShowCommandPalette(true);
+                }}
+                aria-label="Open quick jump command palette"
+                className="hidden md:flex items-center gap-2.5 px-3 py-1.5 text-xs text-slate-400 bg-[#F4F5F8] dark:bg-slate-800/90 hover:bg-[#EAECEF] dark:hover:bg-slate-800 rounded-xl transition-colors w-52 justify-between"
+              >
+                <span className="flex items-center gap-2">
+                  <Search className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+                  <span>Jump to module...</span>
+                </span>
+                <kbd className="px-1.5 py-0.5 text-[10px] font-semibold bg-white dark:bg-[#131722] text-slate-600 dark:text-slate-300 rounded-md shadow-sm">
+                  ⌘K
+                </kbd>
+              </button>
 
-            <div className="hidden xl:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F4F6F9] dark:bg-slate-800/90 border border-slate-200/70 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300">
-              <Calendar className="w-3.5 h-3.5 text-indigo-500" aria-hidden="true" />
-              <span>{todayLabel}</span>
+              <div className="hidden xl:flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#F4F5F8] dark:bg-slate-800/90 text-xs font-medium text-slate-600 dark:text-slate-300">
+                <Calendar className="w-3.5 h-3.5 text-[#7C4DFF]" aria-hidden="true" />
+                <span>{todayLabel}</span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => updatePreferences({ darkMode: !preferences.darkMode })}
+                aria-label={preferences.darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+                className="p-2 text-slate-500 hover:text-[#111827] dark:text-slate-400 dark:hover:text-white hover:bg-[#F4F5F8] dark:hover:bg-slate-800 rounded-xl transition-colors"
+                title={preferences.darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              >
+                {preferences.darkMode ? (
+                  <Sun className="w-4 h-4 text-amber-400" aria-hidden="true" />
+                ) : (
+                  <Moon className="w-4 h-4" aria-hidden="true" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openSettingsModal('profile')}
+                aria-label="Open settings"
+                className="p-2 text-slate-500 hover:text-[#111827] dark:text-slate-400 dark:hover:text-white hover:bg-[#F4F5F8] dark:hover:bg-slate-800 rounded-xl transition-colors"
+                title="Settings"
+              >
+                <Settings className="w-4 h-4" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={logout}
+                aria-label="Sign out"
+                className="p-2 text-slate-500 hover:text-[#FF4A22] dark:text-slate-400 dark:hover:text-rose-400 hover:bg-[#FEECE9] dark:hover:bg-rose-950/40 rounded-xl transition-colors"
+                title="Logout"
+              >
+                <LogOut className="w-4 h-4" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openSettingsModal('profile')}
+                aria-label="Open profile and settings"
+                className="flex items-center gap-2 pl-1 pr-2.5 py-1 rounded-xl bg-[#F4F5F8] dark:bg-slate-800 hover:bg-[#EAECEF] dark:hover:bg-slate-700 transition-colors"
+                title="Profile & Settings"
+              >
+                <span className="h-7 w-7 rounded-lg bg-[#111827] dark:bg-[#7C4DFF] text-white text-xs font-semibold flex items-center justify-center">
+                  {initials}
+                </span>
+                <span className="hidden sm:inline text-xs font-semibold text-[#111827] dark:text-slate-200 max-w-[100px] truncate">
+                  {displayName}
+                </span>
+              </button>
             </div>
-
-            <button
-              type="button"
-              onClick={() => updatePreferences({ darkMode: !preferences.darkMode })}
-              aria-label={preferences.darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
-              className="p-2 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
-              title={preferences.darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-            >
-              {preferences.darkMode ? (
-                <Sun className="w-4 h-4 text-amber-400" aria-hidden="true" />
-              ) : (
-                <Moon className="w-4 h-4" aria-hidden="true" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openSettingsModal('profile')}
-              aria-label="Open settings"
-              className="p-2 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
-              title="Settings"
-            >
-              <Settings className="w-4 h-4" aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
-              onClick={logout}
-              aria-label="Sign out"
-              className="p-2 text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-xl transition-colors"
-              title="Logout"
-            >
-              <LogOut className="w-4 h-4" aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openSettingsModal('profile')}
-              aria-label="Open profile and settings"
-              className="flex items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-xl bg-[#F4F6F9] dark:bg-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-700 border border-slate-200/80 dark:border-slate-700 transition-colors"
-              title="Profile & Settings"
-            >
-              <span className="h-7 w-7 rounded-lg bg-indigo-600 text-white text-xs font-bold flex items-center justify-center">
-                {initials}
-              </span>
-              <span className="hidden sm:inline text-xs font-semibold text-slate-800 dark:text-slate-200 max-w-[100px] truncate">
-                {displayName}
-              </span>
-            </button>
-          </div>
-        </header>
+          </header>
+        </div>
 
         {backupBanner && (
-          <div className="bg-emerald-600 text-white text-xs font-semibold px-4 py-2 text-center">
+          <div className="mx-4 sm:mx-6 lg:mx-7 mt-2 rounded-2xl bg-[#EAFBF0] border border-[#C2EAD1] text-[#15803D] text-xs font-semibold px-4 py-2 text-center">
             {backupBanner}
           </div>
         )}
 
         {/* Page Content */}
-        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 lg:py-7 max-w-[1400px] w-full mx-auto mb-20 lg:mb-0">
+        <main className="flex-1 px-4 sm:px-6 lg:px-7 py-4 lg:py-5 max-w-[1400px] w-full mx-auto mb-24 lg:mb-4">
           {renderPage()}
         </main>
       </div>
 
-      {/* Mobile Bottom Navigation */}
+      {/* Floating Mobile Bottom Bento Pill Dock */}
       <nav
         aria-label="Mobile Navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 px-2 py-1.5 z-40 shadow-[0_-4px_12px_rgba(15,23,42,0.06)]"
+        className="lg:hidden fixed bottom-2.5 inset-x-3 bg-white/95 dark:bg-[#131722]/95 backdrop-blur-md border border-white/90 dark:border-slate-800 rounded-[22px] px-2 py-1.5 z-40 shadow-[0_12px_32px_-8px_rgba(15,23,42,0.16)]"
       >
         <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
           {navGroups.flatMap((g) => g.items).map((item) => {
@@ -559,9 +572,9 @@ const AppContent: React.FC = () => {
                 key={item.id}
                 type="button"
                 onClick={() => setCurrentPage(item.id)}
-                className={`flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-xl shrink-0 transition-colors ${
+                className={`flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-2xl shrink-0 transition-colors ${
                   active
-                    ? 'text-indigo-600 dark:text-indigo-400 bg-indigo-50/80 dark:bg-indigo-950/50 font-semibold'
+                    ? 'bg-[#111827] dark:bg-[#7C4DFF] text-white font-semibold'
                     : 'text-slate-500 dark:text-slate-400'
                 }`}
               >
@@ -579,14 +592,14 @@ const AppContent: React.FC = () => {
       {/* Command Palette (⌘K) */}
       {showCommandPalette && (
         <div
-          className="fixed inset-0 z-[110] bg-slate-950/50 backdrop-blur-sm flex items-start justify-center pt-[14vh] p-4"
+          className="fixed inset-0 z-[110] bg-slate-950/45 backdrop-blur-sm flex items-start justify-center pt-[14vh] p-4"
           onClick={() => setShowCommandPalette(false)}
         >
           <div
-            className="w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl overflow-hidden"
+            className="w-full max-w-lg bg-white dark:bg-[#131722] border border-white/90 dark:border-slate-800 rounded-[24px] shadow-[0_24px_60px_-15px_rgba(15,23,42,0.22)] overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center gap-3 px-4 py-3.5 border-b border-slate-100 dark:border-slate-800">
+            <div className="flex items-center gap-3 px-5 py-4 border-b border-slate-100 dark:border-slate-800">
               <Search className="w-4 h-4 text-slate-400" aria-hidden="true" />
               <input
                 type="text"
@@ -594,17 +607,17 @@ const AppContent: React.FC = () => {
                 value={commandQuery}
                 onChange={(e) => setCommandQuery(e.target.value)}
                 placeholder="Jump to a module or action..."
-                className="flex-1 bg-transparent text-sm text-slate-900 dark:text-white placeholder:text-slate-400 outline-none"
+                className="flex-1 bg-transparent text-sm text-[#111827] dark:text-white placeholder:text-slate-400 outline-none"
               />
               <button
                 type="button"
                 onClick={() => setShowCommandPalette(false)}
-                className="text-[11px] px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500"
+                className="text-[11px] px-2 py-0.5 rounded-md bg-[#F4F5F8] dark:bg-slate-800 text-slate-500 font-semibold"
               >
                 ESC
               </button>
             </div>
-            <div className="max-h-72 overflow-y-auto p-2 space-y-1">
+            <div className="max-h-72 overflow-y-auto p-2.5 space-y-1">
               {allCommandItems
                 .filter((item) => item.label.toLowerCase().includes(commandQuery.toLowerCase()))
                 .map((item) => {
@@ -617,10 +630,10 @@ const AppContent: React.FC = () => {
                         setCurrentPage(item.id);
                         setShowCommandPalette(false);
                       }}
-                      className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 hover:text-indigo-700 dark:hover:text-indigo-300 transition-colors"
+                      className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-sm text-[#111827] dark:text-slate-200 hover:bg-[#F4F5F8] dark:hover:bg-slate-800 transition-colors"
                     >
                       <span className="flex items-center gap-3 font-medium">
-                        <Icon className="w-4 h-4 text-slate-400" />
+                        <Icon className="w-4 h-4 text-[#7C4DFF]" />
                         {item.label}
                       </span>
                       <ArrowRight className="w-3.5 h-3.5 opacity-50" />
@@ -633,7 +646,7 @@ const AppContent: React.FC = () => {
                   handleExportBackup();
                   setShowCommandPalette(false);
                 }}
-                className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-sm text-[#111827] dark:text-slate-200 hover:bg-[#F4F5F8] dark:hover:bg-slate-800 transition-colors"
               >
                 <span className="flex items-center gap-3 font-medium">
                   <Download className="w-4 h-4 text-slate-400" />
@@ -646,7 +659,7 @@ const AppContent: React.FC = () => {
                   setShowCommandPalette(false);
                   restoreInputRef.current?.click();
                 }}
-                className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-sm text-[#111827] dark:text-slate-200 hover:bg-[#F4F5F8] dark:hover:bg-slate-800 transition-colors"
               >
                 <span className="flex items-center gap-3 font-medium">
                   <Upload className="w-4 h-4 text-slate-400" />
@@ -659,7 +672,7 @@ const AppContent: React.FC = () => {
                   updatePreferences({ darkMode: !preferences.darkMode });
                   setShowCommandPalette(false);
                 }}
-                className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-sm text-[#111827] dark:text-slate-200 hover:bg-[#F4F5F8] dark:hover:bg-slate-800 transition-colors"
               >
                 <span className="flex items-center gap-3 font-medium">
                   {preferences.darkMode ? (
@@ -677,24 +690,24 @@ const AppContent: React.FC = () => {
 
       {/* Settings Modal */}
       {showSettings && (
-        <div className="fixed inset-0 bg-slate-950/50 backdrop-blur-sm flex items-center justify-center z-[100] p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden border border-slate-200 dark:border-slate-800">
+        <div className="fixed inset-0 bg-slate-950/45 backdrop-blur-sm flex items-center justify-center z-[100] p-4">
+          <div className="bg-white dark:bg-[#131722] rounded-[24px] shadow-[0_24px_60px_-15px_rgba(15,23,42,0.22)] w-full max-w-2xl overflow-hidden border border-white/90 dark:border-slate-800">
             <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-slate-800">
-              <h2 className="text-lg font-heading font-bold text-slate-900 dark:text-white">
+              <h2 className="text-lg font-heading font-semibold text-[#111827] dark:text-white tracking-[-0.015em]">
                 Workspace Settings
               </h2>
               <button
                 type="button"
                 onClick={() => setShowSettings(false)}
-                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
+                className="p-1.5 rounded-xl bg-[#F4F5F8] dark:bg-slate-800 text-slate-500 hover:text-[#111827] dark:hover:text-slate-200 transition-colors"
                 aria-label="Close settings"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
             <div className="flex flex-col sm:flex-row min-h-[390px]">
-              <div className="sm:w-1/3 border-b sm:border-b-0 sm:border-r border-slate-100 dark:border-slate-800 p-4 flex sm:flex-col gap-1 bg-[#F4F6F9]/70 dark:bg-slate-950/40 overflow-x-auto">
+              <div className="sm:w-1/3 border-b sm:border-b-0 sm:border-r border-slate-100 dark:border-slate-800 p-4 flex sm:flex-col gap-1 bg-[#F8F9FB] dark:bg-slate-950/40 overflow-x-auto">
                 {[
                   { id: 'profile' as SettingsTab, label: 'Profile & Tax', icon: User },
                   { id: 'notifications' as SettingsTab, label: 'Notifications', icon: Bell },
@@ -710,8 +723,8 @@ const AppContent: React.FC = () => {
                       onClick={() => setSettingsTab(tab.id)}
                       className={`flex items-center gap-3 px-3 py-2 rounded-xl text-sm font-medium shrink-0 transition-colors ${
                         active
-                          ? 'bg-slate-900 dark:bg-indigo-600 text-white'
-                          : 'text-slate-600 dark:text-slate-400 hover:bg-slate-200/60 dark:hover:bg-slate-800'
+                          ? 'bg-[#111827] dark:bg-[#7C4DFF] text-white'
+                          : 'text-slate-600 dark:text-slate-400 hover:bg-[#EAECEF] dark:hover:bg-slate-800'
                       }`}
                     >
                       <Icon className="w-4 h-4" /> {tab.label}
@@ -807,7 +820,7 @@ const AppContent: React.FC = () => {
                       <button
                         type="button"
                         onClick={handleSaveProfile}
-                        className="px-4 py-2 bg-indigo-600 text-white text-sm font-semibold rounded-xl hover:bg-indigo-700 transition-colors flex items-center gap-2"
+                        className="px-4 py-2 bg-[#111827] dark:bg-[#7C4DFF] text-white text-sm font-semibold rounded-xl hover:opacity-95 transition-opacity flex items-center gap-2"
                       >
                         {savedNotice ? <Check className="w-4 h-4" /> : null}
                         {savedNotice ? 'Saved!' : 'Save Changes'}

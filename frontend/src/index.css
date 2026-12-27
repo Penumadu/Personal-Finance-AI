@@ -6,7 +6,7 @@
 
 @layer base {
   :root {
-    --background: 220 27% 97%; /* #F4F6F9 Outcrowd Light SaaS canvas */
+    --background: 220 18% 93%; /* #ECEEF2 Outcrowd Silver Bento canvas */
     --foreground: 222 47% 11%;
 
     --card: 0 0% 100%;
@@ -15,30 +15,30 @@
     --popover: 0 0% 100%;
     --popover-foreground: 222 47% 11%;
 
-    --primary: 234 89% 60%;
+    --primary: 256 90% 62%;
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 220 23% 95%;
+    --secondary: 220 18% 95%;
     --secondary-foreground: 222 47% 11%;
 
-    --muted: 220 22% 95%;
-    --muted-foreground: 215 16% 45%;
+    --muted: 220 16% 95%;
+    --muted-foreground: 215 14% 46%;
 
-    --accent: 220 23% 95%;
-    --accent-foreground: 222 47% 11%;
+    --accent: 12 100% 57%; /* #FF4A22 Outcrowd Funnel Vermilion */
+    --accent-foreground: 0 0% 100%;
 
-    --destructive: 0 84% 60%;
+    --destructive: 10 95% 56%;
     --destructive-foreground: 0 0% 100%;
 
-    --border: 216 24% 90%;
-    --input: 216 24% 90%;
-    --ring: 234 89% 60%;
+    --border: 220 18% 90%;
+    --input: 220 18% 90%;
+    --ring: 256 90% 62%;
 
-    --radius: 1.25rem;
+    --radius: 1.5rem;
   }
 
   body {
-    @apply bg-[#F4F6F9] text-slate-900 dark:bg-[#0B0F19] dark:text-slate-100 font-sans antialiased transition-colors duration-200;
+    @apply bg-[#ECEEF2] text-[#111827] dark:bg-[#0B0E14] dark:text-slate-100 font-sans antialiased transition-colors duration-200;
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   }
@@ -62,7 +62,47 @@
 
 @layer utilities {
   .saas-card {
-    @apply bg-white dark:bg-slate-900 border border-slate-200/75 dark:border-slate-800/90 rounded-[20px] shadow-[0_2px_12px_-4px_rgba(15,23,42,0.05)];
+    @apply bg-white dark:bg-[#131722] border border-white/90 dark:border-slate-800/90 rounded-[24px] shadow-[0_10px_28px_-10px_rgba(15,23,42,0.07),0_1px_3px_rgba(15,23,42,0.03)];
+  }
+  .bento-frame {
+    background-image:
+      linear-gradient(to right, rgba(255, 255, 255, 0.55) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255, 255, 255, 0.55) 1px, transparent 1px);
+    background-size: 320px 320px;
+  }
+  .dark .bento-frame {
+    background-image:
+      linear-gradient(to right, rgba(148, 163, 184, 0.05) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(148, 163, 184, 0.05) 1px, transparent 1px);
+  }
+  .hatch-funnel {
+    background-color: #F8F9FB;
+    background-image: repeating-linear-gradient(
+      -32deg,
+      transparent,
+      transparent 7px,
+      rgba(148, 163, 184, 0.22) 7px,
+      rgba(148, 163, 184, 0.22) 8.5px
+    );
+  }
+  .dark .hatch-funnel {
+    background-color: rgba(30, 41, 59, 0.45);
+    background-image: repeating-linear-gradient(
+      -32deg,
+      transparent,
+      transparent 7px,
+      rgba(148, 163, 184, 0.14) 7px,
+      rgba(148, 163, 184, 0.14) 8.5px
+    );
+  }
+  .hatch-purple-bar {
+    background: repeating-linear-gradient(
+      -52deg,
+      #7C4DFF,
+      #7C4DFF 4px,
+      #9E7BFF 4px,
+      #9E7BFF 7.5px
+    );
   }
   .glass {
     @apply bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border border-slate-200/75 dark:border-slate-800/90 shadow-sm;

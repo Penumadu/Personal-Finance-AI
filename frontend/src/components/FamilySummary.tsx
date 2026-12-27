@@ -4,17 +4,23 @@ import {
   Printer,
   Download,
   Upload,
-  TrendingDown,
-  TrendingUp,
   ArrowRight,
   Home,
   CreditCard,
   Target,
   ShieldCheck,
   AlertTriangle,
+  Repeat,
+  ShoppingBag,
 } from 'lucide-react';
 import Card from './ui/Card';
 import { PageHeader } from './ui/PageHeader';
+import {
+  BentoKpiStrip,
+  BentoFunnelCard,
+  BentoChannelBarsCard,
+  BentoDotSliderRow,
+} from './ui/BentoPrimitives';
 import { useFinance } from '../context/FinanceContext';
 import {
   calculateFamilyCashFlow,
@@ -193,21 +199,21 @@ const FamilySummary: React.FC<FamilySummaryProps> = ({ onNavigate }) => {
             <button
               type="button"
               onClick={exportJsonBackup}
-              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-3.5 py-2.5 text-sm font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-2xl border border-white/90 dark:border-slate-800 bg-white dark:bg-[#131722] text-[#111827] dark:text-slate-200 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
             >
-              <Download className="w-4 h-4" /> Backup JSON
+              <Download className="w-4 h-4 text-[#7C4DFF]" /> Backup JSON
             </button>
             <button
               type="button"
               onClick={() => restoreFileRef.current?.click()}
-              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-3.5 py-2.5 text-sm font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-semibold rounded-2xl border border-white/90 dark:border-slate-800 bg-white dark:bg-[#131722] text-[#111827] dark:text-slate-200 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
             >
-              <Upload className="w-4 h-4" /> Restore JSON
+              <Upload className="w-4 h-4 text-[#1D9BF0]" /> Restore JSON
             </button>
             <button
               type="button"
               onClick={() => window.print()}
-              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-xl bg-blue-600 text-white hover:bg-blue-700 transition-colors shadow-sm"
+              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold rounded-2xl bg-[#111827] dark:bg-[#7C4DFF] text-white hover:opacity-95 transition-opacity shadow-sm"
             >
               <Printer className="w-4 h-4" /> Print / PDF
             </button>
@@ -215,104 +221,206 @@ const FamilySummary: React.FC<FamilySummaryProps> = ({ onNavigate }) => {
         }
       />
 
-      {/* Section 1: Verdict — Surplus or Deficit */}
+      {/* Editorial Split Multi-Metric Bento KPI Strip */}
+      <BentoKpiStrip
+        items={[
+          {
+            label: 'Family Net Worth',
+            value: formatMoney(netWorth, currency),
+            badge: `${totalAssets > 0 ? Math.max(0, ((totalAssets - totalLiabilities) / totalAssets) * 100).toFixed(1) : '0.0'}%`,
+            badgeTone: netWorth >= 0 ? 'up' : 'down',
+            caption: 'equity ratio',
+          },
+          {
+            label: cashFlow.isDeficit ? 'Monthly Deficit' : 'Monthly Surplus',
+            value: `${cashFlow.monthlyNetCashFlow > 0 ? '+' : ''}${formatMoney(cashFlow.monthlyNetCashFlow, currency)}`,
+            badge: `${Math.abs(cashFlow.savingsRate).toFixed(1)}%`,
+            badgeTone: cashFlow.isDeficit ? 'down' : 'up',
+            caption: `${formatMoney(cashFlow.annualNetCashFlow, currency)}/yr`,
+          },
+          {
+            label: 'Total Assets',
+            value: formatMoney(totalAssets, currency),
+            badge: `${mortgages.length + investments.length} accts`,
+            badgeTone: 'purple',
+            caption: `Homes + Portfolio`,
+          },
+          {
+            label: 'Total Liabilities',
+            value: formatMoney(totalLiabilities, currency),
+            badge: `${totalAssets > 0 ? ((totalLiabilities / totalAssets) * 100).toFixed(1) : '0.0'}%`,
+            badgeTone: totalLiabilities / Math.max(1, totalAssets) <= 0.6 ? 'neutral' : 'down',
+            caption: 'debt-to-asset',
+          },
+        ]}
+      />
+
+      {/* Bento Funnel + Striped Purple Channel Breakdown */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <BentoFunnelCard
+          className="lg:col-span-7"
+          title="Balance Sheet Equity Breakdown"
+          onExpand={() => onNavigate?.('mortgage')}
+          insightNote={
+            <>
+              Live amortized mortgage debt is <strong>{formatMoney(totalLiveMortgageDebt, currency)}</strong>,
+              leaving <strong>{formatMoney(netWorth, currency)}</strong> in net family equity.
+            </>
+          }
+          stages={(() => {
+            const base = Math.max(1, totalAssets);
+            const postMort = Math.max(0, totalAssets - totalLiveMortgageDebt);
+            const postLoans = Math.max(0, postMort - totalLoans);
+            return [
+              {
+                id: 'assets',
+                label: 'Total Assets',
+                valueFormatted: formatMoney(totalAssets, currency),
+                heightPct: 100,
+                isBaseline: true,
+              },
+              {
+                id: 'post-mort',
+                label: 'After Mortgages',
+                valueFormatted: formatMoney(postMort, currency),
+                heightPct: Math.max(26, Math.min(88, (postMort / base) * 100)),
+                dropLabel: `${((totalLiveMortgageDebt / base) * 100).toFixed(1)}%`,
+              },
+              {
+                id: 'post-loans',
+                label: 'After Loans/LOC',
+                valueFormatted: formatMoney(postLoans, currency),
+                heightPct: Math.max(22, Math.min(78, (postLoans / base) * 100)),
+                dropLabel: `${(postMort > 0 ? (totalLoans / postMort) * 100 : 0).toFixed(1)}%`,
+              },
+              {
+                id: 'net-worth',
+                label: 'Net Worth',
+                valueFormatted: formatMoney(netWorth, currency),
+                heightPct: Math.max(20, Math.min(70, (Math.max(0, netWorth) / base) * 100)),
+                dropLabel: `${(postLoans > 0 ? (totalCreditCards / postLoans) * 100 : 0).toFixed(1)}%`,
+                isAdverse: netWorth < 0,
+              },
+            ];
+          })()}
+        />
+
+        <BentoChannelBarsCard
+          className="lg:col-span-5"
+          title="Outflow by Channel"
+          currency={currency}
+          onExpand={() => onNavigate?.('budget')}
+          rows={[
+            {
+              id: 'housing',
+              label: 'Housing (PITI)',
+              value: cashFlow.housingMonthly,
+              badge: `${((cashFlow.housingMonthly / Math.max(1, cashFlow.totalMonthlyExpenses)) * 100).toFixed(1)}%`,
+              icon: Home,
+              iconTone: 'text-[#1D9BF0] bg-sky-50 dark:bg-sky-950/60',
+              onClick: () => onNavigate?.('mortgage'),
+            },
+            {
+              id: 'bills',
+              label: 'Recurring Bills',
+              value: cashFlow.recurringBillsMonthly,
+              badge: `${((cashFlow.recurringBillsMonthly / Math.max(1, cashFlow.totalMonthlyExpenses)) * 100).toFixed(1)}%`,
+              icon: Repeat,
+              iconTone: 'text-[#16A34A] bg-emerald-50 dark:bg-emerald-950/60',
+              onClick: () => onNavigate?.('budget'),
+            },
+            {
+              id: 'debt',
+              label: 'Debt Minimums',
+              value: cashFlow.debtPaymentsMonthly,
+              badge: `${((cashFlow.debtPaymentsMonthly / Math.max(1, cashFlow.totalMonthlyExpenses)) * 100).toFixed(1)}%`,
+              icon: CreditCard,
+              iconTone: 'text-[#FF4A22] bg-orange-50 dark:bg-orange-950/60',
+              onClick: () => onNavigate?.('debt'),
+            },
+            {
+              id: 'var',
+              label: 'Variable Spend',
+              value: cashFlow.variableSpendingMonthly,
+              badge: `${((cashFlow.variableSpendingMonthly / Math.max(1, cashFlow.totalMonthlyExpenses)) * 100).toFixed(1)}%`,
+              icon: ShoppingBag,
+              iconTone: 'text-[#7C4DFF] bg-violet-50 dark:bg-violet-950/60',
+              onClick: () => onNavigate?.('budget'),
+            },
+          ]}
+        />
+      </div>
+
+      {/* Section 1: Monthly Cash Flow Breakdown & Deficit Levers */}
       <Card
-        className={
-          cashFlow.isDeficit
-            ? 'border-red-300 dark:border-red-900/80 bg-red-50/40 dark:bg-red-950/20'
-            : 'border-emerald-300 dark:border-emerald-900/80 bg-emerald-50/40 dark:bg-emerald-950/20'
-        }
-        title="1. Monthly Cash Flow Verdict (Income vs. Expenses)"
+        title="1. Monthly Cash Flow Verdict (Income vs. Outflows)"
         subtitle={
           preferences.useNetIncome
-            ? `Calculated using estimated After-Tax (Net) household income (${preferences.effectiveTaxRate}% tax rate)`
-            : 'Calculated using Gross household income'
+            ? `Calculated on After-Tax (Net) household income (${preferences.effectiveTaxRate}% tax rate)`
+            : 'Calculated on Pre-Tax (Gross) household income'
         }
       >
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-center mb-6">
-          <div
-            className={`p-5 rounded-2xl text-white ${
-              cashFlow.isDeficit
-                ? 'bg-gradient-to-br from-red-600 to-rose-700'
-                : 'bg-gradient-to-br from-emerald-600 to-teal-700'
-            }`}
-          >
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider opacity-90">
-              {cashFlow.isDeficit ? <TrendingDown className="w-4 h-4" /> : <TrendingUp className="w-4 h-4" />}
-              {cashFlow.isDeficit ? 'Monthly Deficit (Shortfall)' : 'Monthly Surplus (Left Over)'}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          {[
+            { label: 'Gross Income', val: formatMoney(cashFlow.grossMonthlyIncome, currency), cls: '' },
+            {
+              label: `Est. Taxes (${preferences.useNetIncome ? `${preferences.effectiveTaxRate}%` : '0%'})`,
+              val: `-${formatMoney(cashFlow.estimatedMonthlyTax, currency)}`,
+              cls: 'text-[#FF4A22]',
+            },
+            {
+              label: 'Take-Home Pay',
+              val: formatMoney(cashFlow.effectiveIncomeUsed, currency),
+              cls: 'text-[#1D9BF0]',
+            },
+            { label: 'Housing (PITI)', val: formatMoney(cashFlow.housingMonthly, currency), cls: '' },
+            { label: 'Recurring Bills', val: formatMoney(cashFlow.recurringBillsMonthly, currency), cls: '' },
+            {
+              label: 'Variable + Debt',
+              val: formatMoney(cashFlow.variableSpendingMonthly + cashFlow.debtPaymentsMonthly, currency),
+              cls: '',
+            },
+          ].map((item) => (
+            <div
+              key={item.label}
+              className="p-3.5 rounded-2xl bg-[#F8F9FB] dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800"
+            >
+              <p className="text-[11px] text-slate-400">{item.label}</p>
+              <p className={`text-base font-medium tabular-nums mt-1 ${item.cls || 'text-[#111827] dark:text-white'}`}>
+                {item.val}
+              </p>
             </div>
-            <p className="text-3xl font-heading font-bold tabular-nums mt-1.5">
-              {cashFlow.isDeficit
-                ? `-${formatMoney(cashFlow.monthlyDeficitAmount, currency)}/mo`
-                : `+${formatMoney(cashFlow.monthlySurplusAmount, currency)}/mo`}
-            </p>
-            <p className="text-xs opacity-90 mt-1 tabular-nums">
-              Annual impact: {cashFlow.isDeficit ? '-' : '+'}
-              {formatMoney(Math.abs(cashFlow.annualNetCashFlow), currency)}/year
-            </p>
-          </div>
-
-          <div className="lg:col-span-2 grid grid-cols-2 sm:grid-cols-3 gap-3">
-            {[
-              { label: 'Gross Monthly Income', val: formatMoney(cashFlow.grossMonthlyIncome, currency), cls: '' },
-              {
-                label: `Est. Taxes (${preferences.useNetIncome ? `${preferences.effectiveTaxRate}%` : '0%'})`,
-                val: `-${formatMoney(cashFlow.estimatedMonthlyTax, currency)}`,
-                cls: 'text-amber-600 dark:text-amber-400',
-              },
-              {
-                label: 'Take-Home (Net)',
-                val: formatMoney(cashFlow.effectiveIncomeUsed, currency),
-                cls: 'text-blue-600 dark:text-blue-400',
-              },
-              { label: 'All-in Housing (PITI+HOA)', val: formatMoney(cashFlow.housingMonthly, currency), cls: '' },
-              { label: 'Recurring Family Bills', val: formatMoney(cashFlow.recurringBillsMonthly, currency), cls: '' },
-              {
-                label: 'Variable + Debt Mins',
-                val: formatMoney(cashFlow.variableSpendingMonthly + cashFlow.debtPaymentsMonthly, currency),
-                cls: '',
-              },
-            ].map((item) => (
-              <div
-                key={item.label}
-                className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800"
-              >
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">{item.label}</p>
-                <p className={`text-base font-bold tabular-nums mt-0.5 ${item.cls || 'text-slate-900 dark:text-white'}`}>
-                  {item.val}
-                </p>
-              </div>
-            ))}
-          </div>
+          ))}
         </div>
 
         {/* If Deficit: Runway + Action Plan */}
         {cashFlow.isDeficit && (
-          <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-red-200 dark:border-red-900/60 space-y-3">
+          <div className="mt-4 p-4 rounded-2xl bg-[#FEECE9]/60 dark:bg-rose-950/30 border border-[#FBC9BE] dark:border-rose-900/60 space-y-3">
             <div className="flex items-start gap-2.5">
-              <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+              <AlertTriangle className="w-5 h-5 text-[#FF4A22] shrink-0 mt-0.5" />
               <div>
-                <h4 className="font-bold text-sm text-red-900 dark:text-red-200">
-                  Your family spends {formatMoney(cashFlow.monthlyDeficitAmount, currency)} more than take-home income each month.
+                <h4 className="font-semibold text-sm text-[#111827] dark:text-white">
+                  Outflows exceed monthly income by {formatMoney(cashFlow.monthlyDeficitAmount, currency)}/mo.
                 </h4>
                 <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-                  At this rate, your liquid savings ({formatMoney(liquidSavings, currency)}) would cover approximately{' '}
+                  Liquid savings ({formatMoney(liquidSavings, currency)}) cover approximately{' '}
                   <strong>{cashFlow.deficitRunwayMonths !== null ? `${cashFlow.deficitRunwayMonths.toFixed(1)} months` : '0 months'}</strong>.
                 </p>
               </div>
             </div>
             {deficitActions.length > 0 && (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
                 {deficitActions.map((act) => (
                   <button
                     key={act.title}
+                    type="button"
                     onClick={() => onNavigate?.(act.page)}
-                    className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-left hover:border-blue-400 transition-colors"
+                    className="p-3.5 rounded-2xl bg-white dark:bg-[#131722] border border-white/90 dark:border-slate-800 text-left hover:shadow-sm transition-all"
                   >
-                    <p className="text-xs font-bold text-slate-900 dark:text-white">{act.title}</p>
+                    <p className="text-xs font-semibold text-[#111827] dark:text-white">{act.title}</p>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">{act.detail}</p>
-                    <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400 mt-2 flex items-center justify-between">
-                      <span>Est. +{formatMoney(act.estMonthlyImpact, currency)}/mo</span>
+                    <p className="text-xs font-semibold text-[#16A34A] mt-2 flex items-center justify-between">
+                      <span>▲ +{formatMoney(act.estMonthlyImpact, currency)}/mo</span>
                       <ArrowRight className="w-3.5 h-3.5 no-print" />
                     </p>
                   </button>
@@ -321,34 +429,6 @@ const FamilySummary: React.FC<FamilySummaryProps> = ({ onNavigate }) => {
             )}
           </div>
         )}
-      </Card>
-
-      {/* Section 2: Balance Sheet */}
-      <Card title="2. Family Balance Sheet (Net Worth)" subtitle="Live amortized balances deducted automatically through today">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-5">
-          <div className="p-4 rounded-xl bg-slate-900 dark:bg-slate-800 text-white">
-            <p className="text-xs text-slate-300 uppercase tracking-wider">Total Family Net Worth</p>
-            <p className="text-3xl font-heading font-bold tabular-nums mt-1">{formatMoney(netWorth, currency)}</p>
-          </div>
-          <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-100 dark:border-emerald-900/50">
-            <p className="text-xs text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">Total Assets</p>
-            <p className="text-2xl font-heading font-bold tabular-nums text-emerald-900 dark:text-emerald-100 mt-1">
-              {formatMoney(totalAssets, currency)}
-            </p>
-            <p className="text-xs text-emerald-700/80 dark:text-emerald-300/80 mt-0.5 tabular-nums">
-              Homes {formatMoney(totalPropertyValue, currency)} · Investments {formatMoney(totalInvestments, currency)}
-            </p>
-          </div>
-          <div className="p-4 rounded-xl bg-red-50 dark:bg-red-950/35 border border-red-100 dark:border-red-900/50">
-            <p className="text-xs text-red-700 dark:text-red-400 uppercase tracking-wider">Total Liabilities</p>
-            <p className="text-2xl font-heading font-bold tabular-nums text-red-900 dark:text-red-100 mt-1">
-              {formatMoney(totalLiabilities, currency)}
-            </p>
-            <p className="text-xs text-red-700/80 dark:text-red-300/80 mt-0.5 tabular-nums">
-              Mortgages {formatMoney(totalLiveMortgageDebt, currency)} · Loans/Cards {formatMoney(totalLoans + totalCreditCards, currency)}
-            </p>
-          </div>
-        </div>
       </Card>
 
       {/* Section 3: Live Mortgages Table */}
@@ -504,7 +584,7 @@ const FamilySummary: React.FC<FamilySummaryProps> = ({ onNavigate }) => {
         </Card>
 
         <Card title="5. Family Financial Goals">
-          <div className="space-y-4">
+          <div className="space-y-5">
             {goals.map((goal) => {
               const current =
                 goal.linkedType === 'savings'
@@ -515,17 +595,18 @@ const FamilySummary: React.FC<FamilySummaryProps> = ({ onNavigate }) => {
               const target = parseFloat(goal.target) || 1;
               const pct = Math.min(100, (current / target) * 100);
               return (
-                <div key={goal.id} className="space-y-1.5">
-                  <div className="flex justify-between text-xs sm:text-sm">
-                    <span className="font-semibold text-slate-800 dark:text-slate-200">{goal.name}</span>
-                    <span className="tabular-nums text-slate-500 dark:text-slate-400">
-                      {formatMoney(current, currency)} / {formatMoney(target, currency)} ({pct.toFixed(0)}%)
-                    </span>
-                  </div>
-                  <div className="w-full h-2.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                    <div className="h-2.5 rounded-full" style={{ width: `${pct}%`, backgroundColor: goal.color }} />
-                  </div>
-                </div>
+                <BentoDotSliderRow
+                  key={goal.id}
+                  item={{
+                    id: goal.id,
+                    title: goal.name,
+                    currentFormatted: formatMoney(current, currency),
+                    targetFormatted: formatMoney(target, currency),
+                    progressPct: pct,
+                    status: pct >= 60 ? 'on_track' : pct >= 25 ? 'at_risk' : 'off_track',
+                    accentColor: goal.color || '#1D9BF0',
+                  }}
+                />
               );
             })}
             {goals.length === 0 && (

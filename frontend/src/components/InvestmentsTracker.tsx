@@ -42,6 +42,11 @@ import Card from './ui/Card';
 import { PageHeader, SegmentedTabs } from './ui/PageHeader';
 import { Modal } from './ui/Modal';
 import { ChartTooltip } from './ui/ChartTooltip';
+import {
+  BentoKpiStrip,
+  BentoChannelBarsCard,
+  BentoDotSliderRow,
+} from './ui/BentoPrimitives';
 import { useFinance, InvestmentItem, StockHolding } from '../context/FinanceContext';
 import { formatMoney } from '../lib/financeMath';
 import {
@@ -838,16 +843,16 @@ const InvestmentsTracker: React.FC = () => {
                 type="button"
                 onClick={() => void syncAllStocksWithYahoo(false)}
                 disabled={syncingStocks}
-                className="w-full sm:w-auto px-3.5 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs sm:text-sm rounded-xl font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+                className="w-full sm:w-auto px-3.5 py-2 bg-white dark:bg-[#131722] border border-white/90 dark:border-slate-800 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] text-[#111827] dark:text-slate-200 text-xs sm:text-sm rounded-2xl font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
               >
-                <RefreshCw className={`w-4 h-4 ${syncingStocks ? 'animate-spin' : ''}`} />
-                <span>{syncingStocks ? 'Syncing Yahoo...' : 'Sync Yahoo Prices'}</span>
+                <RefreshCw className={`w-4 h-4 text-[#1D9BF0] ${syncingStocks ? 'animate-spin' : ''}`} />
+                <span>{syncingStocks ? 'Syncing Quotes...' : 'Sync Live Prices'}</span>
               </button>
             )}
             <button
               type="button"
               onClick={() => openImportModal()}
-              className="w-full sm:w-auto px-3.5 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-indigo-600 dark:text-indigo-400 text-xs sm:text-sm rounded-xl font-semibold hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition-colors flex items-center justify-center gap-2"
+              className="w-full sm:w-auto px-3.5 py-2 bg-white dark:bg-[#131722] border border-white/90 dark:border-slate-800 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] text-[#7C4DFF] dark:text-violet-300 text-xs sm:text-sm rounded-2xl font-semibold hover:bg-violet-50/60 dark:hover:bg-violet-950/40 transition-colors flex items-center justify-center gap-2"
             >
               <Upload className="w-4 h-4" />
               <span>Import Stocks</span>
@@ -855,7 +860,7 @@ const InvestmentsTracker: React.FC = () => {
             <button
               type="button"
               onClick={openAddModal}
-              className="w-full sm:w-auto px-4 py-2.5 bg-emerald-600 text-white text-sm rounded-xl font-semibold hover:bg-emerald-700 transition-colors shadow-sm flex items-center justify-center gap-2"
+              className="w-full sm:w-auto px-4 py-2 bg-[#111827] dark:bg-[#7C4DFF] text-white text-xs sm:text-sm rounded-2xl font-semibold hover:opacity-95 transition-opacity shadow-sm flex items-center justify-center gap-2"
             >
               <Plus className="w-4 h-4" />
               Add Account
@@ -865,7 +870,7 @@ const InvestmentsTracker: React.FC = () => {
       />
 
       {importSuccessMsg && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-200 flex items-center justify-between gap-2">
+        <div className="p-3.5 rounded-2xl bg-[#EAFBF0] dark:bg-emerald-950/40 border border-[#C2EAD1] dark:border-emerald-800 text-xs text-[#15803D] dark:text-emerald-200 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>{importSuccessMsg}</span>
@@ -873,7 +878,7 @@ const InvestmentsTracker: React.FC = () => {
           <button
             type="button"
             onClick={() => setImportSuccessMsg(null)}
-            className="p-1 text-emerald-600 dark:text-emerald-300 hover:opacity-75"
+            className="p-1 text-[#16A34A] dark:text-emerald-300 hover:opacity-75"
             aria-label="Dismiss notification"
           >
             <X className="w-3.5 h-3.5" />
@@ -882,61 +887,148 @@ const InvestmentsTracker: React.FC = () => {
       )}
 
       {syncError && (
-        <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200 flex items-center gap-2">
+        <div className="p-3.5 rounded-2xl bg-[#FEECE9] dark:bg-amber-950/40 border border-[#FBC9BE] dark:border-amber-800 text-xs text-[#C83212] dark:text-amber-200 flex items-center gap-2">
           <AlertTriangle className="w-4 h-4 shrink-0" />
           <span>{syncError}</span>
         </div>
       )}
 
-      {/* Summary Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        {[
+      {/* Outcrowd Editorial Split Multi-Metric KPI Strip */}
+      <BentoKpiStrip
+        items={[
           {
             label: 'Total Portfolio',
             value: formatMoney(totalValue, currency),
-            sub: `${investments.length} account${investments.length === 1 ? '' : 's'}`,
-            color: 'text-slate-900 dark:text-white',
+            badge: `${investments.length} acct${investments.length === 1 ? '' : 's'}`,
+            badgeTone: 'purple',
+            caption: 'investable capital',
           },
           {
             label: 'Stocks & ETFs Value',
             value: formatMoney(totalStockValue, currency),
-            sub: `${allHoldings.length} ticker${allHoldings.length === 1 ? '' : 's'} · ${
-              lastSyncTs ? `Synced ${new Date(lastSyncTs).toLocaleDateString()}` : 'Not synced yet'
-            }`,
-            color: 'text-indigo-600 dark:text-indigo-400',
+            badge: `${allHoldings.length} ticker${allHoldings.length === 1 ? '' : 's'}`,
+            badgeTone: 'neutral',
+            caption: lastSyncTs ? `Synced ${new Date(lastSyncTs).toLocaleDateString()}` : 'Not synced yet',
+            onClick: () => setActiveTab('holdings'),
           },
           {
             label: 'Today Stock Move',
             value: `${totalStockDayChange >= 0 ? '+' : ''}${formatMoney(totalStockDayChange, currency)}`,
-            sub:
+            badge:
               totalStockValue > 0
-                ? `${((totalStockDayChange / Math.max(1, totalStockValue - totalStockDayChange)) * 100).toFixed(2)}% daily`
-                : 'Add tickers to track daily',
-            color:
-              totalStockDayChange >= 0
-                ? 'text-emerald-600 dark:text-emerald-400'
-                : 'text-red-600 dark:text-red-400',
+                ? `${Math.abs((totalStockDayChange / Math.max(1, totalStockValue - totalStockDayChange)) * 100).toFixed(2)}%`
+                : '0.00%',
+            badgeTone: totalStockDayChange >= 0 ? 'up' : 'down',
+            caption: 'daily move',
           },
           {
             label: 'Weighted Return',
             value: `${weightedReturn.toFixed(2)}%`,
-            sub: `Est. YTD ${formatMoney(totalYTD, currency)}`,
-            color: 'text-blue-600 dark:text-blue-400',
+            badge: `YTD ${formatMoney(totalYTD, currency)}`,
+            badgeTone: totalYTD >= 0 ? 'up' : 'down',
+            caption: 'expected yield',
           },
-        ].map((stat) => (
-          <Card key={stat.label}>
-            <p className="text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              {stat.label}
-            </p>
-            <p className={`text-lg sm:text-2xl font-heading font-bold tabular-nums mt-1 ${stat.color}`}>
-              {stat.value}
-            </p>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 truncate tabular-nums">
-              {stat.sub}
-            </p>
+        ]}
+      />
+
+      {/* Outcrowd Striped-Purple Portfolio Allocation + Registered Room Dot Sliders */}
+      {investments.length > 0 && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <BentoChannelBarsCard
+            className="lg:col-span-6"
+            title="Portfolio by Account Type"
+            currency={currency}
+            onExpand={() => setActiveTab('breakdown')}
+            rows={getAllocationData()
+              .sort((a, b) => b.value - a.value)
+              .slice(0, 5)
+              .map((item) => ({
+                id: item.name,
+                label: item.name,
+                value: Math.round(item.value),
+                badge: `${totalValue > 0 ? ((item.value / totalValue) * 100).toFixed(1) : '0.0'}%`,
+                icon: TrendingUp,
+                iconTone: 'text-[#7C4DFF] bg-violet-50 dark:bg-violet-950/70 dark:text-violet-300',
+              }))}
+          />
+
+          <Card
+            className="lg:col-span-6"
+            title="Registered Room Velocity"
+            subtitle="TFSA, RRSP & RESP contribution utilization"
+          >
+            {(() => {
+              const tfsaUsed = investments
+                .filter((i) => i.type === 'tfsa')
+                .reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
+              const rrspUsed = investments
+                .filter((i) => i.type === 'rrsp')
+                .reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
+              const respUsed = investments
+                .filter((i) => i.type === 'resp')
+                .reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
+
+              const annualEarnedEst =
+                income
+                  .filter((inc) => inc.source_type === 'salary' || inc.source_type === 'freelance')
+                  .reduce((s, inc) => s + (parseFloat(inc.amount) || 0) * 12, 0) || 100000;
+              const defaultRrspLimit = Math.min(32490, Math.round(annualEarnedEst * 0.18));
+
+              const tfsaLimit = parseFloat(preferences.registeredLimits?.tfsaRoom || '95000') || 95000;
+              const rrspLimit =
+                parseFloat(preferences.registeredLimits?.rrspRoom || String(Math.max(defaultRrspLimit, rrspUsed))) ||
+                Math.max(defaultRrspLimit, 32490);
+              const respLimit = parseFloat(preferences.registeredLimits?.respRoom || '50000') || 50000;
+
+              const items = [
+                {
+                  id: 'tfsa-slider',
+                  title: 'TFSA Cumulative Room',
+                  used: tfsaUsed,
+                  limit: tfsaLimit,
+                  color: '#16A34A',
+                },
+                {
+                  id: 'rrsp-slider',
+                  title: 'RRSP Deduction Limit',
+                  used: rrspUsed,
+                  limit: rrspLimit,
+                  color: '#1D9BF0',
+                },
+                {
+                  id: 'resp-slider',
+                  title: 'RESP Lifetime Cap',
+                  used: respUsed,
+                  limit: respLimit,
+                  color: '#7C4DFF',
+                },
+              ];
+
+              return (
+                <div className="space-y-4">
+                  {items.map((r) => {
+                    const pct = r.limit > 0 ? Math.min(100, (r.used / r.limit) * 100) : 0;
+                    return (
+                      <BentoDotSliderRow
+                        key={r.id}
+                        item={{
+                          id: r.id,
+                          title: r.title,
+                          currentFormatted: formatMoney(r.used, currency),
+                          targetFormatted: formatMoney(r.limit, currency),
+                          progressPct: pct,
+                          status: pct >= 95 ? 'at_risk' : 'on_track',
+                          accentColor: r.color,
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+              );
+            })()}
           </Card>
-        ))}
-      </div>
+        </div>
+      )}
 
       {/* Tabs */}
       <SegmentedTabs

@@ -1,8 +1,5 @@
 import React, { useState, useMemo } from 'react';
 import {
-  PieChart,
-  Pie,
-  Cell,
   BarChart,
   Bar,
   XAxis,
@@ -11,11 +8,11 @@ import {
   Tooltip,
   ResponsiveContainer,
   Legend,
+  Cell,
 } from 'recharts';
 import {
   PieChart as PieChartIcon,
   Tag,
-  AlertTriangle,
   Plus,
   X,
   FileUp,
@@ -25,11 +22,17 @@ import {
   Download,
   Pencil,
   Repeat,
-  TrendingDown,
-  TrendingUp,
 } from 'lucide-react';
 import Card from './ui/Card';
 import { PageHeader, SegmentedTabs } from './ui/PageHeader';
+import {
+  BentoKpiStrip,
+  BentoFunnelCard,
+  BentoFolderStatusRow,
+  BentoFolderStatus,
+  BentoDotSliderRow,
+  BentoChannelBarsCard,
+} from './ui/BentoPrimitives';
 import { Modal } from './ui/Modal';
 import { ChartTooltip } from './ui/ChartTooltip';
 import { useFinance, TransactionItem, RecurringBillItem } from '../context/FinanceContext';
@@ -56,19 +59,6 @@ const CATEGORIES = [
   'Entertainment',
   'Shopping',
   'Other',
-];
-
-const COLORS = [
-  '#3B82F6',
-  '#10B981',
-  '#F59E0B',
-  '#EF4444',
-  '#8B5CF6',
-  '#EC4899',
-  '#06B6D4',
-  '#14B8A6',
-  '#F97316',
-  '#6B7280',
 ];
 
 const FAMILY_BILL_PRESETS: Omit<RecurringBillItem, 'id'>[] = [
@@ -139,6 +129,8 @@ const BudgetAnalyzer: React.FC = () => {
 
   const [editingCategory, setEditingCategory] = useState<string | null>(null);
   const [editLimitValue, setEditLimitValue] = useState<string>('');
+  const [budgetFolderFilter, setBudgetFolderFilter] = useState<'all' | BentoFolderStatus>('all');
+  const [showAllBudgetSliders, setShowAllBudgetSliders] = useState(false);
 
   // Import State
   const [showImportModal, setShowImportModal] = useState(false);
@@ -388,9 +380,6 @@ const BudgetAnalyzer: React.FC = () => {
   }).filter((item) => item.spent > 0 || item.limit > 0);
 
   const totalBudget = budgets.reduce((sum, b) => sum + (parseFloat(b.limit) || 0), 0);
-  const pieData = spendingByCategory
-    .map((item) => ({ name: item.category, value: Math.round(item.spent) }))
-    .filter((item) => item.value > 0);
 
   return (
     <div className="space-y-6">
@@ -405,7 +394,7 @@ const BudgetAnalyzer: React.FC = () => {
               aria-label="Filter expenses by month"
               value={selectedMonth}
               onChange={(e) => setSelectedMonth(e.target.value)}
-              className="px-3 py-2 text-sm font-medium bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-lg outline-none"
+              className="px-3.5 py-2 text-xs sm:text-sm font-semibold bg-white dark:bg-[#131722] border border-white/90 dark:border-slate-800 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] text-[#111827] dark:text-slate-100 rounded-2xl outline-none"
             >
               {availableMonths.map((mk) => (
                 <option key={mk} value={mk}>
@@ -417,21 +406,55 @@ const BudgetAnalyzer: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowImportModal(true)}
-              className="px-3.5 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm rounded-lg font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors flex items-center justify-center gap-2"
+              className="px-3.5 py-2 bg-white dark:bg-[#131722] border border-white/90 dark:border-slate-800 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] text-[#111827] dark:text-slate-200 text-xs sm:text-sm rounded-2xl font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors flex items-center justify-center gap-2"
             >
-              <FileUp className="w-4 h-4" aria-hidden="true" />
+              <FileUp className="w-4 h-4 text-[#7C4DFF]" aria-hidden="true" />
               <span>Import CSV</span>
             </button>
             <button
               type="button"
               onClick={openAddTx}
-              className="px-4 py-2 bg-slate-900 dark:bg-emerald-600 text-white text-sm rounded-lg font-semibold hover:bg-slate-800 dark:hover:bg-emerald-700 transition-colors flex items-center justify-center gap-2"
+              className="px-4 py-2 bg-[#111827] dark:bg-[#7C4DFF] text-white text-xs sm:text-sm rounded-2xl font-semibold hover:opacity-95 transition-opacity shadow-sm flex items-center justify-center gap-2"
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
               <span>Add Expense</span>
             </button>
           </div>
         }
+      />
+
+      {/* Outcrowd Editorial Split Multi-Metric KPI Strip */}
+      <BentoKpiStrip
+        items={[
+          {
+            label: cashFlow.isDeficit ? 'Monthly Deficit' : 'Monthly Surplus',
+            value: `${cashFlow.monthlyNetCashFlow > 0 ? '+' : ''}${formatMoney(cashFlow.monthlyNetCashFlow, currency)}`,
+            badge: `${Math.abs(cashFlow.savingsRate).toFixed(1)}%`,
+            badgeTone: cashFlow.isDeficit ? 'down' : 'up',
+            caption: `${formatMonthKeyLabel(selectedMonth)}`,
+          },
+          {
+            label: 'Total Monthly Outflows',
+            value: formatMoney(cashFlow.totalMonthlyExpenses, currency),
+            badge: `${cashFlow.effectiveIncomeUsed > 0 ? ((cashFlow.totalMonthlyExpenses / cashFlow.effectiveIncomeUsed) * 100).toFixed(0) : '0'}%`,
+            badgeTone: 'neutral',
+            caption: 'of monthly income',
+          },
+          {
+            label: 'Total Budget Cap',
+            value: formatMoney(totalBudget, currency),
+            badge: `${budgets.length} guardrails`,
+            badgeTone: 'purple',
+            caption: 'monthly limits',
+          },
+          {
+            label: totalBudget - cashFlow.totalMonthlyExpenses < 0 ? 'Over Budget' : 'Budget Headroom',
+            value: formatMoney(Math.abs(totalBudget - cashFlow.totalMonthlyExpenses), currency),
+            badge: totalBudget > 0 ? `${((cashFlow.totalMonthlyExpenses / totalBudget) * 100).toFixed(0)}% used` : '0%',
+            badgeTone: totalBudget - cashFlow.totalMonthlyExpenses < 0 ? 'down' : 'up',
+            caption: totalBudget - cashFlow.totalMonthlyExpenses < 0 ? 'exceeded cap' : 'remaining room',
+          },
+        ]}
       />
 
       <SegmentedTabs
@@ -446,107 +469,145 @@ const BudgetAnalyzer: React.FC = () => {
       />
 
       {activeTab === 'overview' && (
-        <div className="space-y-6">
-          {/* Family Monthly Cash Flow & Deficit/Surplus Verdict Banner */}
-          <div
-            role="status"
-            className={`p-5 rounded-xl border ${
-              cashFlow.isDeficit
-                ? 'bg-red-50/90 dark:bg-red-950/35 border-red-200 dark:border-red-900/70'
-                : 'bg-emerald-50/90 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/70'
-            }`}
-          >
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div className="flex items-start gap-3.5">
-                <div
-                  className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${
-                    cashFlow.isDeficit ? 'bg-red-600 text-white' : 'bg-emerald-600 text-white'
-                  }`}
-                  aria-hidden="true"
-                >
-                  {cashFlow.isDeficit ? <TrendingDown className="w-5 h-5" /> : <TrendingUp className="w-5 h-5" />}
-                </div>
-                <div>
-                  <p
-                    className={`text-xs font-bold uppercase tracking-wider ${
-                      cashFlow.isDeficit ? 'text-red-700 dark:text-red-300' : 'text-emerald-700 dark:text-emerald-300'
-                    }`}
-                  >
-                    {formatMonthKeyLabel(selectedMonth)} — {cashFlow.isDeficit ? 'Monthly Family Deficit' : 'Monthly Family Surplus'}
-                  </p>
-                  <p
-                    className={`text-2xl sm:text-3xl font-heading font-bold tabular-nums mt-0.5 ${
-                      cashFlow.isDeficit ? 'text-red-900 dark:text-red-100' : 'text-emerald-900 dark:text-emerald-100'
-                    }`}
-                  >
-                    {cashFlow.isDeficit
-                      ? `-${formatMoney(cashFlow.monthlyDeficitAmount, currency)}/mo`
-                      : `+${formatMoney(cashFlow.monthlySurplusAmount, currency)}/mo`}
-                    <span className="text-sm font-medium opacity-80 ml-2">
-                      ({cashFlow.isDeficit ? '-' : '+'}
-                      {formatMoney(Math.abs(cashFlow.annualNetCashFlow), currency)}/yr)
-                    </span>
-                  </p>
-                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1">
-                    {preferences.useNetIncome ? 'After-tax net income' : 'Gross income'}:{' '}
-                    <strong className="tabular-nums">{formatMoney(cashFlow.effectiveIncomeUsed, currency)}</strong> − Total family outflows:{' '}
-                    <strong className="tabular-nums">{formatMoney(cashFlow.totalMonthlyExpenses, currency)}</strong>
-                    {cashFlow.isDeficit && cashFlow.deficitRunwayMonths !== null
-                      ? ` · Savings runway: ~${cashFlow.deficitRunwayMonths.toFixed(1)} months`
-                      : ` · Savings rate: ${cashFlow.savingsRate.toFixed(1)}%`}
-                  </p>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 shrink-0 text-xs">
-                {[
-                  { label: 'Housing (All-in)', val: cashFlow.housingMonthly },
-                  { label: 'Recurring Bills', val: cashFlow.recurringBillsMonthly },
-                  { label: 'Variable Spend', val: cashFlow.variableSpendingMonthly },
-                  { label: 'Debt Minimums', val: cashFlow.debtPaymentsMonthly },
-                ].map((b) => (
-                  <div
-                    key={b.label}
-                    className="px-3 py-2 rounded-xl bg-white/80 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-700/60"
-                  >
-                    <p className="text-[10px] text-slate-500 dark:text-slate-400 uppercase font-semibold">{b.label}</p>
-                    <p className="font-bold tabular-nums text-slate-900 dark:text-white mt-0.5">{formatMoney(b.val, currency)}</p>
+        <div className="space-y-5">
+          {/* Row 1: Monthly Income-to-Surplus Hatched Funnel + Category Goal Tracking Folders */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <BentoFunnelCard
+              className="lg:col-span-7"
+              title="Monthly Income-to-Surplus Funnel"
+              onExpand={() => setActiveTab('bills')}
+              insightNote={
+                <>
+                  Essential needs consume{' '}
+                  <strong>
+                    {((cashFlow.essentialMonthly / Math.max(1, cashFlow.effectiveIncomeUsed)) * 100).toFixed(0)}%
+                  </strong>{' '}
+                  ({formatMoney(cashFlow.essentialMonthly, currency)}) while discretionary wants take{' '}
+                  <strong>
+                    {((cashFlow.discretionaryMonthly / Math.max(1, cashFlow.effectiveIncomeUsed)) * 100).toFixed(0)}%
+                  </strong>{' '}
+                  ({formatMoney(cashFlow.discretionaryMonthly, currency)}).
+                </>
+              }
+              stages={(() => {
+                const inc = Math.max(1, cashFlow.effectiveIncomeUsed);
+                const postHouse = cashFlow.effectiveIncomeUsed - cashFlow.housingMonthly;
+                const postBills = postHouse - cashFlow.recurringBillsMonthly;
+                const varAndDebt = cashFlow.variableSpendingMonthly + cashFlow.debtPaymentsMonthly;
+                return [
+                  {
+                    id: 'inc',
+                    label: preferences.useNetIncome ? 'Net Income' : 'Gross Income',
+                    valueFormatted: formatMoney(cashFlow.effectiveIncomeUsed, currency),
+                    heightPct: 100,
+                    isBaseline: true,
+                  },
+                  {
+                    id: 'post-house',
+                    label: 'Post-Housing',
+                    valueFormatted: `${postHouse < 0 ? '-' : ''}${formatMoney(Math.abs(postHouse), currency)}`,
+                    heightPct: Math.max(38, Math.min(86, (Math.max(0, postHouse) / inc) * 100)),
+                    dropLabel: `${((cashFlow.housingMonthly / inc) * 100).toFixed(1)}%`,
+                    isAdverse: postHouse < 0,
+                  },
+                  {
+                    id: 'post-bills',
+                    label: 'Post-Bills',
+                    valueFormatted: `${postBills < 0 ? '-' : ''}${formatMoney(Math.abs(postBills), currency)}`,
+                    heightPct: Math.max(26, Math.min(72, (Math.max(0, postBills) / inc) * 100)),
+                    dropLabel: `${((cashFlow.recurringBillsMonthly / inc) * 100).toFixed(1)}%`,
+                    isAdverse: postBills < 0,
+                  },
+                  {
+                    id: 'net-cf',
+                    label: cashFlow.isDeficit ? 'Deficit' : 'Net Retained',
+                    valueFormatted: `${cashFlow.isDeficit ? '-' : ''}${formatMoney(Math.abs(cashFlow.monthlyNetCashFlow), currency)}`,
+                    heightPct:
+                      cashFlow.monthlyNetCashFlow > 0
+                        ? Math.max(20, Math.min(54, (cashFlow.monthlyNetCashFlow / inc) * 100))
+                        : 22,
+                    dropLabel: `${((varAndDebt / inc) * 100).toFixed(1)}%`,
+                    isAdverse: cashFlow.isDeficit,
+                  },
+                ];
+              })()}
+            />
+
+            {/* Outcrowd Folder-Tab Category Goal Tracking Card */}
+            <Card
+              className="lg:col-span-5"
+              title="Category Guardrail Tracking"
+              onExpand={() => setActiveTab('budgets')}
+            >
+              {(() => {
+                const tracked = spendingByCategory.filter((c) => c.limit > 0);
+                const tot = Math.max(1, tracked.length);
+                const withStatus = tracked.map((c) => {
+                  const pct = (c.spent / Math.max(1, c.limit)) * 100;
+                  const status: BentoFolderStatus =
+                    c.spent > c.limit ? 'off_track' : pct >= 80 ? 'at_risk' : 'on_track';
+                  return { ...c, pct, status };
+                });
+                const onPct = Math.round(
+                  (withStatus.filter((c) => c.status === 'on_track').length / tot) * 100
+                );
+                const riskPct = Math.round(
+                  (withStatus.filter((c) => c.status === 'at_risk').length / tot) * 100
+                );
+                const offPct = Math.max(0, 100 - onPct - riskPct);
+                const filtered =
+                  budgetFolderFilter === 'all'
+                    ? withStatus
+                    : withStatus.filter((c) => c.status === budgetFolderFilter);
+                const visible = showAllBudgetSliders ? filtered : filtered.slice(0, 3);
+
+                return (
+                  <div className="space-y-5">
+                    <BentoFolderStatusRow
+                      onTrackPct={onPct}
+                      atRiskPct={riskPct}
+                      offTrackPct={offPct}
+                      activeFilter={budgetFolderFilter}
+                      onSelectFilter={setBudgetFolderFilter}
+                    />
+                    <div className="space-y-4">
+                      {visible.map((c) => (
+                        <BentoDotSliderRow
+                          key={c.category}
+                          item={{
+                            id: c.category,
+                            title: `${c.category} — Monthly Limit`,
+                            currentFormatted: formatMoney(c.spent, currency),
+                            targetFormatted: formatMoney(c.limit, currency),
+                            progressPct: Math.min(100, c.pct),
+                            status: c.status,
+                            onClick: () => setActiveTab('budgets'),
+                          }}
+                        />
+                      ))}
+                      {visible.length === 0 && (
+                        <p className="text-xs text-slate-400 text-center py-4">
+                          No categories in this status bucket.
+                        </p>
+                      )}
+                    </div>
+                    {filtered.length > 3 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllBudgetSliders((v) => !v)}
+                        className="w-full py-2.5 px-4 rounded-xl bg-[#F4F5F7] dark:bg-slate-800 hover:bg-[#EAECEF] text-xs font-semibold text-[#111827] dark:text-white transition-colors"
+                      >
+                        {showAllBudgetSliders ? 'Show top 3' : `View all (${filtered.length})`}
+                      </button>
+                    )}
                   </div>
-                ))}
-              </div>
-            </div>
+                );
+              })()}
+            </Card>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            <div className="lg:col-span-2 space-y-6">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <Card>
-                  <p className="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Total Outflows</p>
-                  <p className="text-2xl font-heading font-bold tabular-nums text-slate-900 dark:text-white mt-1">
-                    {formatMoney(cashFlow.totalMonthlyExpenses, currency)}
-                  </p>
-                </Card>
-                <Card>
-                  <p className="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Total Budget</p>
-                  <p className="text-2xl font-heading font-bold tabular-nums text-blue-600 dark:text-blue-400 mt-1">
-                    {formatMoney(totalBudget, currency)}
-                  </p>
-                </Card>
-                <Card>
-                  <p className="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    {totalBudget - cashFlow.totalMonthlyExpenses < 0 ? 'Over Budget' : 'Budget Remaining'}
-                  </p>
-                  <p
-                    className={`text-2xl font-heading font-bold tabular-nums mt-1 ${
-                      totalBudget - cashFlow.totalMonthlyExpenses < 0
-                        ? 'text-red-600 dark:text-red-400'
-                        : 'text-emerald-600 dark:text-emerald-400'
-                    }`}
-                  >
-                    {formatMoney(Math.abs(totalBudget - cashFlow.totalMonthlyExpenses), currency)}
-                  </p>
-                </Card>
-              </div>
-
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div className="lg:col-span-7">
               <Card title="Budget vs. Actual Family Spending" subtitle="Includes housing PITI+HOA, recurring bills & variable expenses">
                 <div className="h-72">
                   <ResponsiveContainer width="100%" height="100%">
@@ -560,10 +621,10 @@ const BudgetAnalyzer: React.FC = () => {
                       />
                       <Tooltip content={<ChartTooltip currency={currency} formatter={(v) => formatMoney(v, currency)} />} />
                       <Legend />
-                      <Bar dataKey="limit" name="Budget Limit" fill="#CBD5E1" radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="spent" name="Actual Spent" radius={[4, 4, 0, 0]}>
+                      <Bar dataKey="limit" name="Budget Limit" fill="#E5DFFE" radius={[6, 6, 0, 0]} />
+                      <Bar dataKey="spent" name="Actual Spent" radius={[6, 6, 0, 0]}>
                         {spendingByCategory.map((entry, index) => (
-                          <Cell key={`cell-${index}`} fill={entry.spent > entry.limit ? '#EF4444' : '#10B981'} />
+                          <Cell key={`cell-${index}`} fill={entry.spent > entry.limit ? '#FF4A22' : '#7C4DFF'} />
                         ))}
                       </Bar>
                     </BarChart>
@@ -572,89 +633,29 @@ const BudgetAnalyzer: React.FC = () => {
               </Card>
             </div>
 
-            <div className="space-y-6">
-              <Card title="Spending Breakdown">
-                <div className="h-56">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie data={pieData} cx="50%" cy="50%" innerRadius={52} outerRadius={78} paddingAngle={2} dataKey="value">
-                        {pieData.map((_, index) => (
-                          <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                        ))}
-                      </Pie>
-                      <Tooltip content={<ChartTooltip formatter={(v) => formatMoney(v, currency)} />} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </div>
-                <div className="mt-3 space-y-2 max-h-48 overflow-y-auto">
-                  {[...pieData]
-                    .sort((a, b) => b.value - a.value)
-                    .map((item, index) => (
-                      <div key={item.name} className="flex items-center justify-between text-xs sm:text-sm">
-                        <div className="flex items-center gap-2">
-                          <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: COLORS[index % COLORS.length] }} />
-                          <span className="text-slate-600 dark:text-slate-300">{item.name}</span>
-                        </div>
-                        <span className="font-semibold tabular-nums text-slate-900 dark:text-white">
-                          {formatMoney(item.value, currency)}
-                        </span>
-                      </div>
-                    ))}
-                </div>
-              </Card>
-
-              {/* Essential vs Discretionary (50/30/20) */}
-              <Card title="50 / 30 / 20 Family Rule" subtitle="Based on net take-home pay">
-                {(() => {
-                  const base = cashFlow.effectiveIncomeUsed > 0 ? cashFlow.effectiveIncomeUsed : Math.max(1, cashFlow.totalMonthlyExpenses);
-                  const needsPct = (cashFlow.essentialMonthly / base) * 100;
-                  const wantsPct = (cashFlow.discretionaryMonthly / base) * 100;
-                  const savingsPct = Math.max(0, (cashFlow.monthlyNetCashFlow / base) * 100);
-                  const rows = [
-                    { label: 'Essential Needs (Target 50%)', pct: needsPct, amt: cashFlow.essentialMonthly, color: 'bg-blue-500' },
-                    { label: 'Wants / Variable (Target 30%)', pct: wantsPct, amt: cashFlow.discretionaryMonthly, color: 'bg-purple-500' },
-                    { label: 'Savings / Surplus (Target 20%)', pct: savingsPct, amt: cashFlow.monthlySurplusAmount, color: 'bg-emerald-500' },
-                  ];
-                  return (
-                    <div className="space-y-3">
-                      {rows.map((r) => (
-                        <div key={r.label} className="space-y-1">
-                          <div className="flex justify-between text-xs">
-                            <span className="font-medium text-slate-700 dark:text-slate-300">{r.label}</span>
-                            <span className="font-bold tabular-nums text-slate-900 dark:text-white">
-                              {r.pct.toFixed(0)}% ({formatMoney(r.amt, currency)})
-                            </span>
-                          </div>
-                          <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                            <div className={`h-2 ${r.color} rounded-full`} style={{ width: `${Math.min(100, r.pct)}%` }} />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  );
-                })()}
-              </Card>
-
-              <Card title="Category Alerts">
-                <div className="space-y-2">
-                  {spendingByCategory.filter((c) => c.limit > 0 && c.spent > c.limit).length > 0 ? (
-                    spendingByCategory
-                      .filter((c) => c.limit > 0 && c.spent > c.limit)
-                      .map((c) => (
-                        <div key={c.category} className="flex items-start gap-2 text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 p-2.5 rounded-lg">
-                          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                          <span>
-                            Over budget in <strong>{c.category}</strong> by {formatMoney(c.spent - c.limit, currency)}.
-                          </span>
-                        </div>
-                      ))
-                  ) : (
-                    <p className="text-sm text-emerald-600 dark:text-emerald-400">
-                      All categories are within your monthly budget limits.
-                    </p>
-                  )}
-                </div>
-              </Card>
+            <div className="lg:col-span-5">
+              <BentoChannelBarsCard
+                title="Spend by Category"
+                currency={currency}
+                onExpand={() => setActiveTab('transactions')}
+                emptyText="No expenses recorded for this period."
+                rows={[...spendingByCategory]
+                  .filter((c) => c.spent > 0)
+                  .sort((a, b) => b.spent - a.spent)
+                  .slice(0, 5)
+                  .map((c) => ({
+                    id: c.category,
+                    label: c.category,
+                    value: Math.round(c.spent),
+                    badge: `${((c.spent / Math.max(1, cashFlow.totalMonthlyExpenses)) * 100).toFixed(1)}%`,
+                    icon: Tag,
+                    iconTone: 'text-[#7C4DFF] bg-violet-50 dark:bg-violet-950/70 dark:text-violet-300',
+                    onClick: () => {
+                      setFilterCategory(c.category);
+                      setActiveTab('transactions');
+                    },
+                  }))}
+              />
             </div>
           </div>
         </div>
