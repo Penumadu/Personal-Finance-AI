@@ -231,7 +231,7 @@ const InvestmentsTracker: React.FC = () => {
         setSyncingStocks(false);
       }
     },
-    [investments, updateInvestment]
+    [investments, updateInvestment, currency]
   );
 
   // Daily auto-sync when Investments page opens and holdings haven't synced today
@@ -460,10 +460,16 @@ const InvestmentsTracker: React.FC = () => {
           updatedAt: q.updatedAt,
         };
       } else if (res.errors?.[symbol]) {
-        setSyncError(`Yahoo Finance could not find "${symbol}" (${res.errors[symbol]}). Saved with manual cost.`);
+        const errText = res.errors[symbol];
+        const isRateLimit = /429|rate|cooldown|timeout|temporarily/i.test(errText);
+        setSyncError(
+          isRateLimit
+            ? `Live market quote providers were rate-limited (${errText}). Saved "${symbol}" — click Sync Prices to refresh.`
+            : `Could not resolve market quote for "${symbol}" (${errText}). Saved with manual cost.`
+        );
       }
     } catch {
-      setSyncError('Yahoo quote service offline — saved holding using your cost basis.');
+      setSyncError('Market quote service unreachable — saved holding using your cost basis.');
     } finally {
       setSyncingStocks(false);
     }
@@ -1582,6 +1588,23 @@ const InvestmentsTracker: React.FC = () => {
               </div>
             </div>
 
+            {syncError && (
+              <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{syncError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void syncAllStocksWithYahoo(false)}
+                  disabled={syncingStocks}
+                  className="px-2.5 py-1 rounded-lg bg-amber-100 dark:bg-amber-900/60 font-semibold hover:bg-amber-200 dark:hover:bg-amber-900 shrink-0 disabled:opacity-50"
+                >
+                  Retry Sync
+                </button>
+              </div>
+            )}
+
             {/* Popular Quick-Pick Tickers */}
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[11px] text-slate-500 dark:text-slate-400 mr-1">Popular:</span>
@@ -1712,8 +1735,11 @@ const InvestmentsTracker: React.FC = () => {
             <div className="space-y-2 max-h-64 overflow-y-auto">
               {(managingAccount.holdings || []).map((h) => {
                 const price = h.lastPrice ?? h.avgCost ?? 0;
-                const val = h.shares * price;
+                const fx = getHoldingFxFactor(h, currency);
+                const val = h.shares * price * fx;
                 const pct = h.dayChangePercent ?? 0;
+                const nativeCcy = (h.currency || currency).toUpperCase();
+                const isForeign = nativeCcy !== currency.toUpperCase();
                 return (
                   <div
                     key={h.id}
@@ -1724,6 +1750,11 @@ const InvestmentsTracker: React.FC = () => {
                         <span className="font-bold text-sm text-slate-900 dark:text-white font-mono">
                           {h.symbol}
                         </span>
+                        {isForeign && (
+                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200">
+                            {nativeCcy}
+                          </span>
+                        )}
                         <span
                           className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
                             pct >= 0
@@ -1736,8 +1767,9 @@ const InvestmentsTracker: React.FC = () => {
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
-                        {h.shares} sh @ {formatMoney(price, currency, 2)}
-                        {h.avgCost !== undefined ? ` (avg ${formatMoney(h.avgCost, currency, 2)})` : ''}
+                        {h.shares} sh @ {formatMoney(price, nativeCcy, 2)}
+                        {isForeign ? ` ${nativeCcy}` : ''}
+                        {h.avgCost !== undefined ? ` (avg ${formatMoney(h.avgCost, nativeCcy, 2)})` : ''}
                       </p>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
