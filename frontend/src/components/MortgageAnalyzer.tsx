@@ -69,7 +69,11 @@ const MortgageAnalyzer: React.FC = () => {
     setRatesApiKey,
   } = useFinance();
   const currency = preferences.currency;
-  const [selectedProperty, setSelectedProperty] = useState<Property | null>(properties[0] || null);
+  const [selectedPropertyId, setSelectedPropertyId] = useState<string | null>(properties[0]?.id || null);
+  const selectedProperty = useMemo(
+    () => properties.find((p) => p.id === selectedPropertyId) || properties[0] || null,
+    [properties, selectedPropertyId]
+  );
   const [extraMonthly, setExtraMonthly] = useState<number>(250);
   const [annualLumpSum, setAnnualLumpSum] = useState<number>(2000);
   const [editingPropertyId, setEditingPropertyId] = useState<string | null>(null);
@@ -107,14 +111,14 @@ const MortgageAnalyzer: React.FC = () => {
   });
 
   useEffect(() => {
-    if (properties.length > 0 && (!selectedProperty || !properties.some((p) => p.id === selectedProperty.id))) {
-      setSelectedProperty(properties[0]);
+    if (properties.length > 0 && (!selectedPropertyId || !properties.some((p) => p.id === selectedPropertyId))) {
+      setSelectedPropertyId(properties[0].id);
       setInspectMonthIndex(null);
       setScheduleYear('ALL');
-    } else if (properties.length === 0) {
-      setSelectedProperty(null);
+    } else if (properties.length === 0 && selectedPropertyId !== null) {
+      setSelectedPropertyId(null);
     }
-  }, [properties, selectedProperty]);
+  }, [properties, selectedPropertyId]);
 
   const currentMonthKey = getYearMonthKey(new Date());
 
@@ -144,14 +148,18 @@ const MortgageAnalyzer: React.FC = () => {
   const activeInspectMonth = inspectMonthIndex !== null ? inspectMonthIndex : (selectedSnapshot?.monthsElapsed || 0);
   const isInspectingToday = inspectMonthIndex === null || inspectMonthIndex === selectedSnapshot?.monthsElapsed;
 
-  // Market forecast data
-  const marketForecast = [
-    { month: 'Q1 2027', fixedRate: 5.15, variableRate: 4.55 },
-    { month: 'Q2 2027', fixedRate: 5.05, variableRate: 4.40 },
-    { month: 'Q3 2027', fixedRate: 4.95, variableRate: 4.25 },
-    { month: 'Q4 2027', fixedRate: 4.85, variableRate: 4.15 },
-    { month: 'Q1 2028', fixedRate: 4.75, variableRate: 4.10 },
-  ];
+  // Market forecast data anchored to live Bank of Canada rates + user rate-shock stress test
+  const marketForecast = useMemo(() => {
+    const baseVar = Math.max(2.0, canadaRates.primeRate - 0.8 + rateShockBps / 100);
+    const baseFix = Math.max(2.2, canadaRates.policyRate + 1.9);
+    return [
+      { month: 'Now', fixedRate: Number(baseFix.toFixed(2)), variableRate: Number(baseVar.toFixed(2)) },
+      { month: '+1Q', fixedRate: Number(Math.max(2.0, baseFix - 0.1).toFixed(2)), variableRate: Number(Math.max(2.0, baseVar - 0.15).toFixed(2)) },
+      { month: '+2Q', fixedRate: Number(Math.max(2.0, baseFix - 0.2).toFixed(2)), variableRate: Number(Math.max(2.0, baseVar - 0.3).toFixed(2)) },
+      { month: '+3Q', fixedRate: Number(Math.max(2.0, baseFix - 0.25).toFixed(2)), variableRate: Number(Math.max(2.0, baseVar - 0.4).toFixed(2)) },
+      { month: '+4Q', fixedRate: Number(Math.max(2.0, baseFix - 0.3).toFixed(2)), variableRate: Number(Math.max(2.0, baseVar - 0.5).toFixed(2)) },
+    ];
+  }, [canadaRates.policyRate, canadaRates.primeRate, rateShockBps]);
 
   const geopoliticalNotes = [
     { topic: 'Bank of Canada Policy', impact: 'Rate Cuts Expected', note: 'Gradual easing cycle keeps downward pressure on variable rates and renewals.' },
@@ -391,12 +399,10 @@ const MortgageAnalyzer: React.FC = () => {
     try {
       if (editingPropertyId) {
         await updateMortgage(editingPropertyId, payload);
-        if (selectedProperty?.id === editingPropertyId) {
-          setSelectedProperty({ ...payload, id: editingPropertyId });
-        }
+        setSelectedPropertyId(editingPropertyId);
       } else {
         const created = await addMortgage(payload);
-        setSelectedProperty(created);
+        setSelectedPropertyId(created.id);
       }
       setEditingPropertyId(null);
       setShowAddProperty(false);
@@ -909,7 +915,7 @@ const MortgageAnalyzer: React.FC = () => {
                   <div
                     key={property.id}
                     onClick={() => {
-                      setSelectedProperty(property);
+                      setSelectedPropertyId(property.id);
                       setInspectMonthIndex(null);
                       setScheduleYear('ALL');
                     }}

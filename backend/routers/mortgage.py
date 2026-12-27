@@ -19,7 +19,7 @@ class MortgageInput(BaseModel):
     start_date: str = Field(..., description="Loan start date (YYYY-MM-DD)")
     term_months: int = Field(..., gt=0, description="Total loan term in months")
     property_value: float = Field(..., gt=0, description="Current property value")
-    loan_type: str = Field(default="conventional", description="Loan type")
+    loan_type: str = Field(default="fixed", description="Loan type (fixed, variable, heloc)")
 
 class RefinanceInput(BaseModel):
     current_principal: float

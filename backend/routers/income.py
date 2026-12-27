@@ -23,7 +23,7 @@ async def list_income_sources():
 @router.post("/add")
 async def add_income_source(data: IncomeSourceInput):
     """Add a new income source."""
-    source = data.dict()
+    source = data.model_dump()
     source["id"] = str(len(income_service.sources) + 1)
     return income_service.add_source(source)
 

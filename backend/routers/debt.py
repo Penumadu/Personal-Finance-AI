@@ -31,7 +31,7 @@ async def generate_payoff_plan(data: PayoffPlanRequest):
     """Generate optimal debt payoff plan."""
     try:
         result = debt_service.calculate_payoff_plan(
-            debts=[d.dict() for d in data.debts],
+            debts=[d.model_dump() for d in data.debts],
             monthly_budget=data.monthly_budget,
             strategy=data.strategy
         )
@@ -43,12 +43,12 @@ async def generate_payoff_plan(data: PayoffPlanRequest):
 async def compare_strategies(data: PayoffPlanRequest):
     """Compare snowball vs avalanche strategies."""
     snowball = debt_service.calculate_payoff_plan(
-        debts=[d.dict() for d in data.debts],
+        debts=[d.model_dump() for d in data.debts],
         monthly_budget=data.monthly_budget,
         strategy="snowball"
     )
     avalanche = debt_service.calculate_payoff_plan(
-        debts=[d.dict() for d in data.debts],
+        debts=[d.model_dump() for d in data.debts],
         monthly_budget=data.monthly_budget,
         strategy="avalanche"
     )

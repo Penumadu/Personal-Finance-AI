@@ -30,6 +30,7 @@ export interface StockHolding {
   previousClose?: number;
   dayChangePercent?: number;
   currency?: string;
+  fxToPortfolio?: number;
   lastSyncedAt?: string;
 }
 
@@ -142,6 +143,11 @@ export interface UserPreferences {
     rateAlerts: boolean;
     budgetAlerts: boolean;
     weeklyDigest: boolean;
+  };
+  registeredLimits?: {
+    tfsaRoom?: string;
+    rrspRoom?: string;
+    respRoom?: string;
   };
 }
 

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
-  LineChart,
-  Line,
+  BarChart,
+  Bar,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -10,8 +10,9 @@ import {
   PieChart,
   Pie,
   Cell,
+  Legend,
 } from 'recharts';
-import { DollarSign, Plus, Trash2, Pencil, Percent } from 'lucide-react';
+import { DollarSign, Plus, Trash2, Pencil, Percent, Users } from 'lucide-react';
 import Card from './ui/Card';
 import { PageHeader } from './ui/PageHeader';
 import { Modal } from './ui/Modal';
@@ -21,6 +22,7 @@ import {
   formatMoney,
   getIncomeItemTaxBreakdown,
   getHouseholdIncomeTotals,
+  getEarnerIncomeBreakdown,
 } from '../lib/financeMath';
 
 type IncomeSource = IncomeItem;
@@ -74,14 +76,12 @@ const IncomeTracker: React.FC = () => {
     };
   });
 
-  const trend = [
-    { month: 'Jan', income: Math.round(totalNetMonthly * 0.96) },
-    { month: 'Feb', income: Math.round(totalNetMonthly * 0.98) },
-    { month: 'Mar', income: Math.round(totalNetMonthly * 1.01) },
-    { month: 'Apr', income: Math.round(totalNetMonthly) },
-    { month: 'May', income: Math.round(totalNetMonthly * 1.03) },
-    { month: 'Jun', income: Math.round(totalNetMonthly) },
-  ];
+  const earnerBreakdown = getEarnerIncomeBreakdown(sources, effectiveTaxRate);
+  const earnerChartData = earnerBreakdown.map((e) => ({
+    earner: e.earner,
+    takeHome: Math.round(e.netMonthly),
+    tax: Math.round(e.taxMonthly),
+  }));
 
   const openAddModal = () => {
     setEditingId(null);
@@ -305,12 +305,15 @@ const IncomeTracker: React.FC = () => {
       </Card>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <Card title="Net Income Trend" subtitle="6-month household take-home trajectory">
-          <div className="h-60">
+        <Card
+          title="Household Earner Breakdown"
+          subtitle="Monthly net take-home vs. estimated tax by earner"
+        >
+          <div className="h-52">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={trend}>
+              <BarChart data={earnerChartData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#94A3B8" strokeOpacity={0.22} vertical={false} />
-                <XAxis dataKey="month" stroke="#64748B" fontSize={12} tickLine={false} axisLine={false} />
+                <XAxis dataKey="earner" stroke="#64748B" fontSize={12} tickLine={false} axisLine={false} />
                 <YAxis
                   stroke="#64748B"
                   fontSize={12}
@@ -318,17 +321,28 @@ const IncomeTracker: React.FC = () => {
                   axisLine={false}
                   tickFormatter={(v) => `${v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}`}
                 />
-                <Tooltip content={<ChartTooltip formatter={(v) => formatMoney(v, currency)} />} />
-                <Line
-                  type="monotone"
-                  dataKey="income"
-                  stroke="#059669"
-                  strokeWidth={2.5}
-                  dot={{ fill: '#059669', r: 3.5 }}
-                  name="Net Take-Home"
-                />
-              </LineChart>
+                <Tooltip content={<ChartTooltip currency={currency} formatter={(v) => formatMoney(v, currency)} />} />
+                <Legend />
+                <Bar dataKey="takeHome" stackId="a" fill="#059669" radius={[0, 0, 0, 0]} name="Net Take-Home" />
+                <Bar dataKey="tax" stackId="a" fill="#F59E0B" radius={[4, 4, 0, 0]} name="Est. Tax" />
+              </BarChart>
             </ResponsiveContainer>
+          </div>
+          <div className="mt-3 space-y-2">
+            {earnerBreakdown.map((e) => (
+              <div
+                key={e.earner}
+                className="flex items-center justify-between text-xs p-2.5 rounded-xl bg-[#F4F6F9]/80 dark:bg-slate-800/50"
+              >
+                <span className="flex items-center gap-2 font-semibold text-slate-800 dark:text-slate-200">
+                  <Users className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                  {e.earner} ({e.sourceCount})
+                </span>
+                <span className="tabular-nums font-bold text-slate-900 dark:text-white">
+                  {formatMoney(e.netMonthly, currency)}/mo ({e.sharePercent.toFixed(0)}%)
+                </span>
+              </div>
+            ))}
           </div>
         </Card>
 

@@ -5,10 +5,16 @@ import os
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-import google.generativeai as genai
-from dotenv import load_dotenv
+try:
+    import google.generativeai as genai
+except ImportError:
+    genai = None  # type: ignore
 
-load_dotenv()
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
 
 router = APIRouter()
 
@@ -28,10 +34,10 @@ class ChatRequest(BaseModel):
 async def chat_with_advisor(req: ChatRequest):
     """Answer personal finance questions using Gemini with the user's live portfolio context."""
     api_key = os.getenv("GOOGLE_API_KEY")
-    if not api_key:
+    if not api_key or genai is None:
         raise HTTPException(
             status_code=503,
-            detail="GOOGLE_API_KEY is not configured on the server."
+            detail="GOOGLE_API_KEY or google-generativeai is not configured on the server."
         )
 
     model_name = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")

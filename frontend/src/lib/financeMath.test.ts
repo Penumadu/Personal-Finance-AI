@@ -7,8 +7,11 @@ import {
   calculateFamilyCashFlow,
   getEffectiveVariableRateInfo,
   getHouseholdHomeCarryingCost,
+  getEarnerIncomeBreakdown,
+  parseCsvRecords,
 } from './financeMath.ts';
 import { getFallbackBocRates } from './bocRates.ts';
+import { computeAccountValueWithHoldings } from './yahooFinance.ts';
 
 // 1. Canadian fixed semi-annual compounding vs variable monthly compounding
 const fixedMonthly = getEffectiveMonthlyRate(5.24, 'fixed');
@@ -211,4 +214,38 @@ assert.equal(homeCarrying.rental.count, 1);
 assert.equal(homeCarrying.rental.grossCostMonthly, 2000);
 assert.equal(homeCarrying.rental.netCashFlowMonthly, 400, 'Rent $2400 - Rental Cost $2000 = +$400/mo net rental cash flow');
 
-console.log('ALL FINANCE MATH TESTS PASSED (11/11)');
+// 12. Earner income breakdown
+const earners = getEarnerIncomeBreakdown(
+  [
+    { id: 'e1', source_type: 'salary', source_name: 'Salary', amount: '6000', frequency: 'monthly', earner: 'Primary Earner', taxType: 'after_tax', taxRate: '0' },
+    { id: 'e2', source_type: 'salary', source_name: 'Partner Salary', amount: '4000', frequency: 'monthly', earner: 'Partner', taxType: 'after_tax', taxRate: '0' },
+  ],
+  25
+);
+assert.equal(earners.length, 2);
+assert.equal(earners[0].earner, 'Primary Earner');
+assert.equal(earners[0].sharePercent, 60);
+
+// 13. Quote-aware & negative-sign CSV statement parser
+const csvSample = `Date,Description,Amount
+2026-12-01,"AMAZON.CA, TORONTO ON",-84.50
+2026-12-02,"COSTCO WHOLESALE, MISSISSAUGA",-215.25
+2026-12-05,"PAYMENT - THANK YOU",300.00`;
+const parsedTxs = parseCsvRecords(csvSample);
+assert.equal(parsedTxs.length, 2, 'Payment row must be filtered out while negative purchases are retained');
+assert.equal(parsedTxs[0].amount, '84.50');
+assert.equal(parsedTxs[0].category, 'Shopping');
+assert.equal(parsedTxs[1].category, 'Food');
+
+// 14. Multi-currency stock holdings FX valuation
+const mixedAccountVal = computeAccountValueWithHoldings(
+  [
+    { id: 'h1', symbol: 'VFV.TO', shares: 10, lastPrice: 140, currency: 'CAD', fxToPortfolio: 1 },
+    { id: 'h2', symbol: 'AAPL', shares: 10, lastPrice: 200, currency: 'USD', fxToPortfolio: 1.38 },
+  ],
+  '240',
+  'CAD'
+);
+assert.equal(mixedAccountVal, 1400 + 2760 + 240, 'CAD + FX-converted USD holdings + cash must equal 4400');
+
+console.log('ALL FINANCE MATH TESTS PASSED (14/14)');

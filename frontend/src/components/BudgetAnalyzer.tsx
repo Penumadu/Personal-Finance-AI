@@ -40,6 +40,7 @@ import {
   formatMonthKeyLabel,
   formatMoney,
   formatDateSafe,
+  parseCsvRecords,
 } from '../lib/financeMath';
 
 type Transaction = TransactionItem;
@@ -79,56 +80,6 @@ const FAMILY_BILL_PRESETS: Omit<RecurringBillItem, 'id'>[] = [
   { name: 'Streaming Bundle', category: 'Entertainment', amount: '55', frequency: 'monthly', essential: false, dueDay: '12' },
 ];
 
-const CATEGORY_KEYWORDS: Record<string, string[]> = {
-  Housing: ['rent', 'mortgage', 'lease', 'home depot', 'lowes', 'ikea', 'apartments', 'storage'],
-  Transportation: ['uber', 'lyft', 'gas', 'shell', 'exxon', 'chevron', 'parking', 'transit', 'train', 'bus', 'airline', 'esso', 'petro'],
-  Food: ['restaurant', 'cafe', 'grocery', 'whole foods', 'starbucks', 'mcdonald', 'subway', 'doordash', 'ubereats', 'costco', 'walmart', 'tim hortons', 'loblaws', 'metro', 'pizza'],
-  'Childcare & Family': ['daycare', 'childcare', 'school', 'tuition', 'kids', 'baby', 'toy', 'camp'],
-  Insurance: ['insurance', 'geico', 'intact', 'aviva', 'allstate', 'manulife', 'sun life'],
-  Healthcare: ['pharmacy', 'cvs', 'walgreens', 'shoppers drug', 'doctor', 'hospital', 'medical', 'dental', 'clinic', 'gym'],
-  Entertainment: ['netflix', 'spotify', 'cinema', 'movie', 'game', 'hulu', 'disney', 'steam', 'concert', 'theater'],
-  Shopping: ['amazon', 'target', 'best buy', 'nike', 'apple', 'ebay', 'etsy', 'zara', 'sephora', 'indigo'],
-  Utilities: ['electric', 'water', 'internet', 'verizon', 'rogers', 'bell', 'telus', 'comcast', 'at&t', 'hydro', 'utility'],
-};
-
-function categorizeLocal(description: string): string {
-  const desc = description.toLowerCase();
-  for (const [cat, keywords] of Object.entries(CATEGORY_KEYWORDS)) {
-    if (keywords.some((k) => desc.includes(k))) return cat;
-  }
-  return 'Other';
-}
-
-function parseCsvLocally(text: string): Transaction[] {
-  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  if (lines.length < 2) return [];
-  const headers = lines[0].split(',').map((h) => h.trim().toLowerCase().replace(/^"|"$/g, ''));
-  const dateIdx = Math.max(0, headers.findIndex((h) => h.includes('date') || h.includes('day')));
-  const descIdx = Math.max(1, headers.findIndex((h) => h.includes('desc') || h.includes('merchant') || h.includes('payee')));
-  const amtIdx = headers.findIndex((h) => h.includes('amount') || h.includes('debit') || h.includes('price') || h.includes('total'));
-  const resolvedAmtIdx = amtIdx >= 0 ? amtIdx : headers.length - 1;
-
-  const txs: Transaction[] = [];
-  for (let i = 1; i < lines.length; i++) {
-    const cols = lines[i].split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
-    if (cols.length <= Math.max(dateIdx, descIdx, resolvedAmtIdx)) continue;
-    const rawAmt = cols[resolvedAmtIdx].replace(/[^\d.-]/g, '');
-    const amt = parseFloat(rawAmt);
-    if (isNaN(amt)) continue;
-    const desc = cols[descIdx] || 'Transaction';
-    const descLower = desc.toLowerCase();
-    if (['payment', 'thank you', 'autopay'].some((k) => descLower.includes(k)) && !descLower.includes('rent')) continue;
-    txs.push({
-      id: `local-${Date.now()}-${i}`,
-      date: cols[dateIdx] || new Date().toISOString().split('T')[0],
-      description: desc,
-      amount: Math.abs(amt).toFixed(2),
-      category: categorizeLocal(desc),
-    });
-  }
-  return txs;
-}
-
 const BudgetAnalyzer: React.FC = () => {
   const {
     transactions,
@@ -140,6 +91,8 @@ const BudgetAnalyzer: React.FC = () => {
     creditCards,
     investments,
     preferences,
+    canadaRates,
+    rateShockBps,
     addTransaction,
     updateTransaction,
     addTransactionsBulk,
@@ -225,8 +178,22 @@ const BudgetAnalyzer: React.FC = () => {
         useNetIncome: preferences.useNetIncome,
         liquidSavings,
         monthKey: selectedMonth,
+        rateOptions: { bocRates: canadaRates, rateShockBps },
       }),
-    [income, mortgages, recurringBills, transactions, debts, creditCards, preferences.effectiveTaxRate, preferences.useNetIncome, liquidSavings, selectedMonth]
+    [
+      income,
+      mortgages,
+      recurringBills,
+      transactions,
+      debts,
+      creditCards,
+      preferences.effectiveTaxRate,
+      preferences.useNetIncome,
+      liquidSavings,
+      selectedMonth,
+      canadaRates,
+      rateShockBps,
+    ]
   );
 
   // CRUD handlers for variable transactions
@@ -375,7 +342,7 @@ const BudgetAnalyzer: React.FC = () => {
         const allLocal: Transaction[] = [];
         for (let i = 0; i < files.length; i++) {
           const text = await files[i].text();
-          allLocal.push(...parseCsvLocally(text));
+          allLocal.push(...parseCsvRecords(text));
         }
         if (allLocal.length === 0) {
           alert('No valid transactions found in the CSV file. Ensure it has Date, Description, and Amount columns.');
@@ -389,6 +356,7 @@ const BudgetAnalyzer: React.FC = () => {
       }
     } finally {
       setIsUploading(false);
+      e.target.value = '';
     }
   };
 
@@ -585,8 +553,12 @@ const BudgetAnalyzer: React.FC = () => {
                     <BarChart data={spendingByCategory}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#94A3B822" vertical={false} />
                       <XAxis dataKey="category" fontSize={11} stroke="#64748B" tickMargin={8} />
-                      <YAxis fontSize={11} stroke="#64748B" tickFormatter={(v) => `$${v}`} />
-                      <Tooltip content={<ChartTooltip formatter={(v) => formatMoney(v, currency)} />} />
+                      <YAxis
+                        fontSize={11}
+                        stroke="#64748B"
+                        tickFormatter={(v) => (v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v))}
+                      />
+                      <Tooltip content={<ChartTooltip currency={currency} formatter={(v) => formatMoney(v, currency)} />} />
                       <Legend />
                       <Bar dataKey="limit" name="Budget Limit" fill="#CBD5E1" radius={[4, 4, 0, 0]} />
                       <Bar dataKey="spent" name="Actual Spent" radius={[4, 4, 0, 0]}>

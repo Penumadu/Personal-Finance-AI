@@ -1,5 +1,5 @@
 """
-Yahoo Finance quote fetcher using the public v8 chart endpoint (no extra dependencies).
+Yahoo Finance quote, FX, and ticker search service (stdlib-only, zero extra dependencies).
 """
 from __future__ import annotations
 
@@ -15,6 +15,14 @@ _USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 )
+
+# Fallback spot FX approximations if Yahoo FX pair is unreachable offline
+_FALLBACK_TO_USD: Dict[str, float] = {
+    "USD": 1.0,
+    "CAD": 0.72,
+    "EUR": 1.08,
+    "GBP": 1.27,
+}
 
 
 def fetch_single_quote(symbol: str, timeout: float = 6.0) -> Dict[str, Any]:
@@ -48,7 +56,6 @@ def fetch_single_quote(symbol: str, timeout: float = 6.0) -> Dict[str, Any]:
     prev_close = meta.get("chartPreviousClose") or meta.get("previousClose") or price
 
     if price is None:
-        # Fallback to last non-null close in indicators
         closes = (
             ((results[0].get("indicators") or {}).get("quote") or [{}])[0].get("close") or []
         )
@@ -71,32 +78,96 @@ def fetch_single_quote(symbol: str, timeout: float = 6.0) -> Dict[str, Any]:
         "previousClose": round(prev_f, 4),
         "dayChange": round(day_change, 4),
         "dayChangePercent": round(day_change_pct, 2),
-        "currency": meta.get("currency") or "USD",
+        "currency": (meta.get("currency") or "USD").upper(),
         "exchange": meta.get("exchangeName") or "",
         "marketState": meta.get("marketState") or "",
         "updatedAt": datetime.now(timezone.utc).isoformat(),
     }
 
 
-def fetch_quotes_batch(symbols: List[str]) -> Dict[str, Any]:
+def fetch_fx_rate(from_currency: str, to_currency: str, timeout: float = 5.0) -> float:
+    src = (from_currency or "USD").strip().upper()
+    dst = (to_currency or "USD").strip().upper()
+    if src == dst:
+        return 1.0
+    pair = f"{src}{dst}=X"
+    try:
+        q = fetch_single_quote(pair, timeout=timeout)
+        if q["price"] > 0:
+            return float(q["price"])
+    except Exception:
+        pass
+    src_usd = _FALLBACK_TO_USD.get(src, 1.0)
+    dst_usd = _FALLBACK_TO_USD.get(dst, 1.0)
+    return round(src_usd / dst_usd, 6) if dst_usd > 0 else 1.0
+
+
+def fetch_quotes_batch(symbols: List[str], target_currency: str = "CAD") -> Dict[str, Any]:
     quotes: Dict[str, Dict[str, Any]] = {}
     errors: Dict[str, str] = {}
+    target_ccy = (target_currency or "CAD").strip().upper()
 
     seen = set()
+    currencies_found = set()
     for raw in symbols:
         sym = (raw or "").strip().upper()
         if not sym or sym in seen:
             continue
         seen.add(sym)
         try:
-            quotes[sym] = fetch_single_quote(sym)
+            q = fetch_single_quote(sym)
+            quotes[sym] = q
+            currencies_found.add(q.get("currency", "USD"))
         except urllib.error.HTTPError as exc:
             errors[sym] = f"HTTP {exc.code}"
         except Exception as exc:
             errors[sym] = str(exc)
 
+    fx_rates: Dict[str, float] = {target_ccy: 1.0}
+    for ccy in currencies_found:
+        if ccy and ccy not in fx_rates:
+            fx_rates[ccy] = fetch_fx_rate(ccy, target_ccy)
+
     return {
         "quotes": quotes,
+        "fxRatesToTarget": fx_rates,
+        "targetCurrency": target_ccy,
         "errors": errors,
         "fetchedAt": datetime.now(timezone.utc).isoformat(),
     }
+
+
+def search_tickers(query: str, limit: int = 8, timeout: float = 5.0) -> List[Dict[str, Any]]:
+    q = (query or "").strip()
+    if not q:
+        return []
+    encoded = urllib.parse.quote(q, safe="")
+    url = (
+        f"https://query1.finance.yahoo.com/v1/finance/search"
+        f"?q={encoded}&quotesCount={max(1, min(limit, 15))}&newsCount=0"
+    )
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": _USER_AGENT,
+            "Accept": "application/json",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        payload = json.loads(resp.read().decode("utf-8"))
+
+    matches: List[Dict[str, Any]] = []
+    for item in payload.get("quotes") or []:
+        qtype = (item.get("quoteType") or "").upper()
+        if qtype not in {"EQUITY", "ETF", "MUTUALFUND", "INDEX"}:
+            continue
+        sym = item.get("symbol")
+        if not sym:
+            continue
+        matches.append({
+            "symbol": sym,
+            "name": item.get("longname") or item.get("shortname") or sym,
+            "exchange": item.get("exchDisp") or item.get("exchange") or "",
+            "quoteType": qtype,
+        })
+    return matches

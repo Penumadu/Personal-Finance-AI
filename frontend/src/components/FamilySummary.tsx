@@ -1,8 +1,9 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
 import {
   FileText,
   Printer,
   Download,
+  Upload,
   TrendingDown,
   TrendingUp,
   ArrowRight,
@@ -19,6 +20,8 @@ import {
   calculateFamilyCashFlow,
   getMortgageSnapshotAsOf,
   getPropertyMonthlyExpenses,
+  getHouseholdHomeCarryingCost,
+  getPropertyUse,
   formatMoney,
   formatDateSafe,
 } from '../lib/financeMath';
@@ -41,7 +44,11 @@ const FamilySummary: React.FC<FamilySummaryProps> = ({ onNavigate }) => {
     preferences,
     canadaRates,
     rateShockBps,
+    exportBackupData,
+    importBackupData,
   } = useFinance();
+
+  const restoreFileRef = useRef<HTMLInputElement>(null);
 
   const rateOptions = useMemo(() => ({ bocRates: canadaRates, rateShockBps }), [canadaRates, rateShockBps]);
 
@@ -130,41 +137,41 @@ const FamilySummary: React.FC<FamilySummaryProps> = ({ onNavigate }) => {
     return actions.sort((a, b) => b.estMonthlyImpact - a.estMonthlyImpact).slice(0, 3);
   }, [cashFlow.discretionaryMonthly, mortgageSnapshots, creditCards, currency]);
 
+  const homeCarrying = useMemo(
+    () =>
+      getHouseholdHomeCarryingCost(
+        mortgages,
+        income,
+        preferences.effectiveTaxRate,
+        preferences.useNetIncome,
+        rateOptions
+      ),
+    [mortgages, income, preferences.effectiveTaxRate, preferences.useNetIncome, rateOptions]
+  );
+
   const exportJsonBackup = () => {
-    const payload = {
-      exportedAt: new Date().toISOString(),
-      householdName: preferences.householdName,
-      currency,
-      summary: {
-        netWorth: Math.round(netWorth),
-        totalAssets: Math.round(totalAssets),
-        totalLiabilities: Math.round(totalLiabilities),
-        grossMonthlyIncome: Math.round(cashFlow.grossMonthlyIncome),
-        netMonthlyIncome: Math.round(cashFlow.netMonthlyIncome),
-        totalMonthlyExpenses: Math.round(cashFlow.totalMonthlyExpenses),
-        monthlyNetCashFlow: Math.round(cashFlow.monthlyNetCashFlow),
-        isDeficit: cashFlow.isDeficit,
-      },
-      income,
-      mortgages: mortgageSnapshots.map(({ mortgage, snap }) => ({
-        ...mortgage,
-        liveBalanceToday: Math.round(snap.liveBalance),
-        equityToday: Math.round(snap.equityToday),
-      })),
-      recurringBills,
-      transactions,
-      debts,
-      creditCards,
-      investments,
-      goals,
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const json = exportBackupData();
+    const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `family_finance_summary_${new Date().toISOString().split('T')[0]}.json`;
+    a.download = `financeai_backup_${new Date().toISOString().split('T')[0]}.json`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handleRestoreFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const { itemCount } = await importBackupData(text);
+      alert(`Restored ${itemCount} household records from backup.`);
+    } catch (err: any) {
+      alert(err?.message || 'Invalid backup JSON file.');
+    } finally {
+      e.target.value = '';
+    }
   };
 
   return (
@@ -175,14 +182,30 @@ const FamilySummary: React.FC<FamilySummaryProps> = ({ onNavigate }) => {
         icon={FileText}
         accent="indigo"
         actions={
-          <div className="flex items-center gap-2 no-print w-full sm:w-auto">
+          <div className="flex flex-wrap items-center gap-2 no-print w-full sm:w-auto">
+            <input
+              ref={restoreFileRef}
+              type="file"
+              accept=".json,application/json"
+              onChange={handleRestoreFile}
+              className="hidden"
+            />
             <button
+              type="button"
               onClick={exportJsonBackup}
               className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-3.5 py-2.5 text-sm font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
             >
               <Download className="w-4 h-4" /> Backup JSON
             </button>
             <button
+              type="button"
+              onClick={() => restoreFileRef.current?.click()}
+              className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-3.5 py-2.5 text-sm font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+            >
+              <Upload className="w-4 h-4" /> Restore JSON
+            </button>
+            <button
+              type="button"
               onClick={() => window.print()}
               className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-xl bg-blue-600 text-white hover:bg-blue-700 transition-colors shadow-sm"
             >
@@ -358,9 +381,20 @@ const FamilySummary: React.FC<FamilySummaryProps> = ({ onNavigate }) => {
               {mortgageSnapshots.map(({ mortgage, snap, expenses }) => (
                 <tr key={mortgage.id}>
                   <td className="py-3 px-3">
-                    <p className="font-semibold text-slate-900 dark:text-white">{mortgage.name}</p>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <p className="font-semibold text-slate-900 dark:text-white">{mortgage.name}</p>
+                      <span
+                        className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded-full ${
+                          getPropertyUse(mortgage) === 'rental'
+                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                            : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                        }`}
+                      >
+                        {getPropertyUse(mortgage)}
+                      </span>
+                    </div>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      {mortgage.interestRate}% {mortgage.loanType} · {snap.monthsElapsed} mo paid
+                      {snap.effectiveInterestRate.toFixed(2)}% {mortgage.loanType} · {snap.monthsElapsed} mo paid
                     </p>
                   </td>
                   <td className="py-3 px-3 text-right font-semibold text-red-600 dark:text-red-400">
@@ -392,6 +426,33 @@ const FamilySummary: React.FC<FamilySummaryProps> = ({ onNavigate }) => {
               )}
             </tbody>
           </table>
+        </div>
+        <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs tabular-nums">
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50">
+            <span className="text-slate-500 dark:text-slate-400 block">Primary Homes ({homeCarrying.primary.count})</span>
+            <span className="font-bold text-slate-900 dark:text-white">
+              {formatMoney(homeCarrying.primary.grossCostMonthly, currency)}/mo carrying cost
+            </span>
+          </div>
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50">
+            <span className="text-slate-500 dark:text-slate-400 block">Rental Homes ({homeCarrying.rental.count})</span>
+            <span
+              className={`font-bold ${
+                homeCarrying.rental.netCashFlowMonthly >= 0
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-red-600 dark:text-red-400'
+              }`}
+            >
+              {homeCarrying.rental.netCashFlowMonthly >= 0 ? '+' : ''}
+              {formatMoney(homeCarrying.rental.netCashFlowMonthly, currency)}/mo net (Rent +{formatMoney(homeCarrying.rentalIncomeMonthly, currency)})
+            </span>
+          </div>
+          <div className="p-3 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30">
+            <span className="text-indigo-700 dark:text-indigo-300 block">Net Monthly Home Cost Basis</span>
+            <span className="font-bold text-slate-900 dark:text-white">
+              {formatMoney(homeCarrying.netCarryingCostMonthly, currency)}/mo ({formatMoney(homeCarrying.economicCostMonthly, currency)} after equity)
+            </span>
+          </div>
         </div>
       </Card>
 

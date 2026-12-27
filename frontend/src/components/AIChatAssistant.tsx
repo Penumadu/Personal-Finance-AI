@@ -1,7 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { MessageSquare, X, Send, Sparkles, ArrowRight, Loader2 } from 'lucide-react';
 import { useFinance } from '../context/FinanceContext';
-import { calculateFamilyCashFlow, getMortgageSnapshotAsOf, formatMoney } from '../lib/financeMath';
+import {
+  calculateFamilyCashFlow,
+  getMortgageSnapshotAsOf,
+  getHouseholdHomeCarryingCost,
+  getPropertyUse,
+  formatMoney,
+} from '../lib/financeMath';
 import type { Page } from '../types';
 
 interface ChatMessage {
@@ -26,7 +32,18 @@ const QUICK_PROMPTS = [
 ];
 
 const AIChatAssistant: React.FC<AIChatAssistantProps> = ({ onNavigate }) => {
-  const { investments, income, creditCards, debts, mortgages, recurringBills, transactions, budgets, preferences } = useFinance();
+  const {
+    investments,
+    income,
+    creditCards,
+    debts,
+    mortgages,
+    recurringBills,
+    transactions,
+    preferences,
+    canadaRates,
+    rateShockBps,
+  } = useFinance();
   const [isOpen, setIsOpen] = useState(false);
   const [input, setInput] = useState('');
   const [isThinking, setIsThinking] = useState(false);
@@ -74,8 +91,12 @@ const AIChatAssistant: React.FC<AIChatAssistantProps> = ({ onNavigate }) => {
   };
 
   const buildPortfolioSnapshot = () => {
+    const rateOptions = { bocRates: canadaRates, rateShockBps };
     const totalInvestments = investments.reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
-    const mortgageSnaps = mortgages.map((m) => ({ m, snap: getMortgageSnapshotAsOf(m) }));
+    const mortgageSnaps = mortgages.map((m) => ({
+      m,
+      snap: getMortgageSnapshotAsOf(m, new Date(), rateOptions),
+    }));
     const totalPropValue = mortgageSnaps.reduce((s, x) => s + x.snap.propertyValue, 0);
     const totalAssets = totalInvestments + totalPropValue;
     const ccDebt = creditCards.reduce((s, c) => s + (parseFloat(c.balance) || 0), 0);
@@ -93,11 +114,21 @@ const AIChatAssistant: React.FC<AIChatAssistantProps> = ({ onNavigate }) => {
       effectiveTaxRate: preferences.effectiveTaxRate,
       useNetIncome: preferences.useNetIncome,
       liquidSavings,
+      rateOptions,
     });
+    const homeCarrying = getHouseholdHomeCarryingCost(
+      mortgages,
+      income,
+      preferences.effectiveTaxRate,
+      preferences.useNetIncome,
+      rateOptions
+    );
 
     return {
       currency: preferences.currency,
       household_name: preferences.householdName,
+      boc_policy_rate: canadaRates.policyRate,
+      canada_prime_rate: canadaRates.primeRate,
       net_worth: Math.round(totalAssets - totalDebts),
       total_assets: Math.round(totalAssets),
       total_liabilities: Math.round(totalDebts),
@@ -105,6 +136,13 @@ const AIChatAssistant: React.FC<AIChatAssistantProps> = ({ onNavigate }) => {
       monthly_net_income: Math.round(cf.netMonthlyIncome),
       effective_tax_rate_percent: preferences.effectiveTaxRate,
       housing_all_in_monthly: Math.round(cf.housingMonthly),
+      home_carrying_cost_basis: {
+        gross_monthly: Math.round(homeCarrying.grossCarryingCostMonthly),
+        rental_income_monthly: Math.round(homeCarrying.rentalIncomeMonthly),
+        net_cost_basis_monthly: Math.round(homeCarrying.netCarryingCostMonthly),
+        primary_gross_monthly: Math.round(homeCarrying.primary.grossCostMonthly),
+        rental_net_cash_flow_monthly: Math.round(homeCarrying.rental.netCashFlowMonthly),
+      },
       recurring_bills_monthly: Math.round(cf.recurringBillsMonthly),
       total_monthly_expenses: Math.round(cf.totalMonthlyExpenses),
       monthly_surplus_or_deficit: Math.round(cf.monthlyNetCashFlow),
@@ -112,12 +150,13 @@ const AIChatAssistant: React.FC<AIChatAssistantProps> = ({ onNavigate }) => {
       deficit_runway_months: cf.deficitRunwayMonths !== null ? Number(cf.deficitRunwayMonths.toFixed(1)) : null,
       mortgages: mortgageSnaps.map(({ m, snap }) => ({
         name: m.name,
+        property_use: getPropertyUse(m),
         live_balance_today: Math.round(snap.liveBalance),
         equity_today: Math.round(snap.equityToday),
-        rate_percent: m.interestRate,
+        rate_percent: snap.effectiveInterestRate,
         loan_type: m.loanType,
         renewal_date: m.renewalDate,
-        monthly_payment: m.monthlyPayment,
+        monthly_payment: Math.round(snap.currentMonthPayment),
       })),
       credit_cards: creditCards.map((c) => ({
         name: c.card_name,
@@ -127,6 +166,7 @@ const AIChatAssistant: React.FC<AIChatAssistantProps> = ({ onNavigate }) => {
       })),
       debts: debts.map((d) => ({
         name: d.name,
+        loan_type: d.loan_type || 'other',
         balance: d.balance,
         apr_percent: d.interest_rate,
         min_payment: d.minimum_payment,
@@ -136,15 +176,26 @@ const AIChatAssistant: React.FC<AIChatAssistantProps> = ({ onNavigate }) => {
         type: i.type,
         value: i.value,
         return_rate_percent: i.return_rate,
+        holdings: (i.holdings || []).map((h) => ({
+          symbol: h.symbol,
+          shares: h.shares,
+          last_price: h.lastPrice,
+          currency: h.currency,
+        })),
       })),
     };
   };
 
   const buildLocalReply = (question: string): Omit<ChatMessage, 'id' | 'role'> => {
     const q = question.toLowerCase();
+    const rateOptions = { bocRates: canadaRates, rateShockBps };
+    const currency = preferences.currency;
 
     const totalInvestments = investments.reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
-    const mortgageSnaps = mortgages.map((m) => ({ m, snap: getMortgageSnapshotAsOf(m) }));
+    const mortgageSnaps = mortgages.map((m) => ({
+      m,
+      snap: getMortgageSnapshotAsOf(m, new Date(), rateOptions),
+    }));
     const totalPropValue = mortgageSnaps.reduce((s, x) => s + x.snap.propertyValue, 0);
     const totalAssets = totalInvestments + totalPropValue;
 
@@ -153,7 +204,9 @@ const AIChatAssistant: React.FC<AIChatAssistantProps> = ({ onNavigate }) => {
     const mortDebt = mortgageSnaps.reduce((s, x) => s + x.snap.liveBalance, 0);
     const totalDebts = ccDebt + loanDebt + mortDebt;
     const netWorth = totalAssets - totalDebts;
-    const liquidSavingsAmt = investments.filter((i) => i.type === 'savings').reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
+    const liquidSavingsAmt = investments
+      .filter((i) => i.type === 'savings')
+      .reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
     const cf = calculateFamilyCashFlow({
       income,
       mortgages,
@@ -164,9 +217,34 @@ const AIChatAssistant: React.FC<AIChatAssistantProps> = ({ onNavigate }) => {
       effectiveTaxRate: preferences.effectiveTaxRate,
       useNetIncome: preferences.useNetIncome,
       liquidSavings: liquidSavingsAmt,
+      rateOptions,
     });
+    const homeCarrying = getHouseholdHomeCarryingCost(
+      mortgages,
+      income,
+      preferences.effectiveTaxRate,
+      preferences.useNetIncome,
+      rateOptions
+    );
     const monthlyIncome = cf.effectiveIncomeUsed;
-    const currency = preferences.currency;
+
+    if (q.includes('rent') || q.includes('carrying')) {
+      return {
+        text: `Your gross monthly home carrying cost is ${formatMoney(
+          homeCarrying.grossCarryingCostMonthly,
+          currency
+        )}/mo (Mortgage P&I ${formatMoney(homeCarrying.mortgagePI, currency)} + Tax/Ins/HOA ${formatMoney(
+          homeCarrying.otherHomeExpensesMonthly,
+          currency
+        )}), offset by +${formatMoney(homeCarrying.rentalIncomeMonthly, currency)}/mo in rental income for a net cost basis of ${formatMoney(
+          homeCarrying.netCarryingCostMonthly,
+          currency
+        )}/mo.`,
+        source: 'local',
+        actionLabel: 'Open Mortgage Analyzer',
+        actionPage: 'mortgage',
+      };
+    }
 
     if (q.includes('deficit') || q.includes('surplus') || q.includes('shortfall') || q.includes('summary') || q.includes('left over')) {
       return {
@@ -181,85 +259,84 @@ const AIChatAssistant: React.FC<AIChatAssistantProps> = ({ onNavigate }) => {
 
     if (q.includes('net worth') || q.includes('asset') || q.includes('wealth')) {
       return {
-        text: `Your current Net Worth is $${Math.round(netWorth).toLocaleString()} ($${Math.round(totalAssets).toLocaleString()} in assets minus $${Math.round(totalDebts).toLocaleString()} in liabilities). Investments make up $${Math.round(totalInvestments).toLocaleString()} and real estate is $${Math.round(totalPropValue).toLocaleString()}.`,
+        text: `Your current Net Worth is ${formatMoney(netWorth, currency)} (${formatMoney(totalAssets, currency)} in assets minus ${formatMoney(totalDebts, currency)} in liabilities). Investments total ${formatMoney(totalInvestments, currency)} and real estate is ${formatMoney(totalPropValue, currency)}.`,
         source: 'local',
         ...inferAction(question),
       };
     }
 
     if (q.includes('mortgage') || q.includes('refinance') || q.includes('house') || q.includes('rate')) {
-      if (mortgages.length === 0) {
+      if (mortgageSnaps.length === 0) {
         return {
           text: "You don't have any mortgages tracked yet. Add a property in the Mortgage Analyzer to get refinance and amortization insights.",
           source: 'local',
           ...inferAction(question),
         };
       }
-      const highest = [...mortgages].sort((a, b) => parseFloat(b.interestRate) - parseFloat(a.interestRate))[0];
-      const rate = parseFloat(highest.interestRate) || 0;
-      const bal = parseFloat(highest.currentBalance) || 0;
-      const market = 4.85;
+      const highest = [...mortgageSnaps].sort(
+        (a, b) => b.snap.effectiveInterestRate - a.snap.effectiveInterestRate
+      )[0];
+      const rate = highest.snap.effectiveInterestRate;
+      const bal = highest.snap.liveBalance;
+      const market = Math.max(3.75, Number((canadaRates.policyRate + 1.6).toFixed(2)));
       if (rate > market + 0.5) {
         const monthlySave = Math.round(((bal * (rate - market)) / 100) / 12);
         return {
-          text: `Your ${highest.name} mortgage is at ${rate}% ($${bal.toLocaleString()} balance). Compared to a ~${market}% market rate, refinancing could save you roughly $${monthlySave.toLocaleString()}/month—check your renewal date (${highest.renewalDate}) to weigh any prepayment penalty.`,
+          text: `Your ${highest.m.name} mortgage is at ${rate.toFixed(2)}% (${formatMoney(bal, currency)} live balance). Compared to a ~${market.toFixed(2)}% market rate, refinancing could save roughly ${formatMoney(monthlySave, currency)}/month—check your renewal date (${highest.m.renewalDate}) to weigh any prepayment penalty.`,
           source: 'local',
           ...inferAction(question),
         };
       }
       return {
-        text: `Your highest mortgage rate is ${rate}% on ${highest.name}, which is fairly competitive against ~${market}% market rates. Keep an eye on your renewal date (${highest.renewalDate}) and consider accelerated bi-weekly payments.`,
+        text: `Your highest mortgage rate is ${rate.toFixed(2)}% on ${highest.m.name} (${formatMoney(bal, currency)} live balance), which is competitive against ~${market.toFixed(2)}% market rates. Total mortgage debt is ${formatMoney(mortDebt, currency)}.`,
         source: 'local',
         ...inferAction(question),
       };
     }
 
-    if (q.includes('debt') || q.includes('payoff') || q.includes('avalanche') || q.includes('snowball') || q.includes('card')) {
+    if (q.includes('debt') || q.includes('payoff') || q.includes('avalanche') || q.includes('snowball') || q.includes('card') || q.includes('loan')) {
       const nonMortDebt = ccDebt + loanDebt;
       if (nonMortDebt === 0) {
         return {
-          text: 'Great news—you currently have $0 in credit card and loan debt! Focus on maximizing your TFSA/RRSP investments.',
+          text: `Great news—you currently have ${formatMoney(0, currency)} in credit card and non-mortgage loan debt! Focus on maximizing your TFSA/RRSP investments.`,
           source: 'local',
           actionLabel: 'Track Investments',
           actionPage: 'investments',
         };
       }
-      const highestAprCard = [...creditCards].sort((a, b) => parseFloat(b.apr) - parseFloat(a.apr))[0];
-      const tip = highestAprCard && parseFloat(highestAprCard.balance) > 0
-        ? `Your highest-APR card is ${highestAprCard.card_name} at ${highestAprCard.apr}% ($${parseFloat(highestAprCard.balance).toLocaleString()}).`
-        : '';
+      const highestAprCard = [...creditCards].sort((a, b) => (parseFloat(b.apr) || 0) - (parseFloat(a.apr) || 0))[0];
+      const tip =
+        highestAprCard && (parseFloat(highestAprCard.balance) || 0) > 0
+          ? `Your highest-APR card is ${highestAprCard.card_name} at ${highestAprCard.apr}% (${formatMoney(parseFloat(highestAprCard.balance) || 0, currency)}).`
+          : '';
       return {
-        text: `You have $${Math.round(nonMortDebt).toLocaleString()} in non-mortgage debt ($${Math.round(ccDebt).toLocaleString()} credit cards + $${Math.round(loanDebt).toLocaleString()} loans). ${tip} Using the Avalanche method (highest APR first) will minimize total interest paid.`,
+        text: `You have ${formatMoney(nonMortDebt, currency)} in non-mortgage debt (${formatMoney(ccDebt, currency)} credit cards + ${formatMoney(loanDebt, currency)} other loans). ${tip} Using the Avalanche method (highest APR first) minimizes total interest paid.`,
         source: 'local',
         ...inferAction(question),
       };
     }
 
-    if (q.includes('emergency') || q.includes('saving') || q.includes('invest') || q.includes('tfsa') || q.includes('rrsp')) {
-      const liquidSavings = investments
-        .filter((i) => i.type === 'savings')
-        .reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
-      const monthlyBudget = budgets.reduce((s, b) => s + (parseFloat(b.limit) || 0), 0) || 3000;
-      const target = monthlyBudget * 3;
-      const monthsCovered = monthlyBudget > 0 ? (liquidSavings / monthlyBudget).toFixed(1) : '0';
+    if (q.includes('emergency') || q.includes('saving') || q.includes('invest') || q.includes('tfsa') || q.includes('rrsp') || q.includes('stock')) {
+      const monthlyOutflows = cf.totalMonthlyExpenses || 3000;
+      const target = monthlyOutflows * 3;
+      const monthsCovered = monthlyOutflows > 0 ? (liquidSavingsAmt / monthlyOutflows).toFixed(1) : '0';
       return {
-        text: `You have $${Math.round(liquidSavings).toLocaleString()} in liquid savings, covering ~${monthsCovered} months of your $${Math.round(monthlyBudget).toLocaleString()}/mo budget. Recommended 3-month target is $${Math.round(target).toLocaleString()}. Total investments stand at $${Math.round(totalInvestments).toLocaleString()}.`,
+        text: `You have ${formatMoney(liquidSavingsAmt, currency)} in liquid savings, covering ~${monthsCovered} months of your ${formatMoney(monthlyOutflows, currency)}/mo outflows (3-month target: ${formatMoney(target, currency)}). Total investments stand at ${formatMoney(totalInvestments, currency)}.`,
         source: 'local',
         ...inferAction(question),
       };
     }
 
     if (q.includes('budget') || q.includes('spend') || q.includes('income') || q.includes('cash')) {
-      const totalTx = transactions.reduce((s, t) => s + (parseFloat(t.amount) || 0), 0);
       return {
-        text: `Your estimated monthly income is $${Math.round(monthlyIncome).toLocaleString()}. You have ${transactions.length} logged transactions totaling $${totalTx.toFixed(2)}. Check Budget Analyzer for category-by-category limits.`,
+        text: `Your monthly take-home income is ${formatMoney(monthlyIncome, currency)} against ${formatMoney(cf.totalMonthlyExpenses, currency)} in total monthly outflows (${cf.isDeficit ? `-${formatMoney(cf.monthlyDeficitAmount, currency)} deficit` : `+${formatMoney(cf.monthlySurplusAmount, currency)} surplus`}).`,
         source: 'local',
         ...inferAction(question),
       };
     }
 
     return {
-      text: `Here's a quick snapshot: Net Worth is $${Math.round(netWorth).toLocaleString()}, Monthly Income is $${Math.round(monthlyIncome).toLocaleString()}, and Total Debt is $${Math.round(totalDebts).toLocaleString()}. Ask me about your mortgage, debt payoff, emergency fund, or budget for tailored advice!`,
+      text: `Quick snapshot: Net Worth is ${formatMoney(netWorth, currency)}, Monthly Income is ${formatMoney(monthlyIncome, currency)}, and Total Debt is ${formatMoney(totalDebts, currency)}. Ask me about your home carrying cost, mortgages, loans, stocks, or budget!`,
       source: 'local',
       ...inferAction(question),
     };

@@ -1,22 +1,44 @@
 """
 Credit Card Optimization Service
 """
-from typing import List, Dict, Any, Optional
-import pandas as pd
+from typing import List, Dict, Any
+import csv
 import io
-import re
+import json
+import math
 import os
+import re
 from datetime import datetime
-import google.generativeai as genai
-from dotenv import load_dotenv
+try:
+    import google.generativeai as genai
+except ImportError:
+    genai = None  # type: ignore
 
-load_dotenv()
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
+VALID_CATEGORIES = [
+    "Housing",
+    "Food",
+    "Utilities",
+    "Transportation",
+    "Childcare & Family",
+    "Insurance",
+    "Healthcare",
+    "Entertainment",
+    "Shopping",
+    "Other",
+]
+
 
 class CreditCardService:
-    
+
     def __init__(self):
-        self.cards = []
-    
+        self.cards: List[Dict[str, Any]] = []
+
     def get_cards(self) -> List[Dict[str, Any]]:
         """Get all credit cards with analysis."""
         if not self.cards:
@@ -27,77 +49,84 @@ class CreditCardService:
                 "utilization_rate": 0,
                 "monthly_interest": 0,
                 "payoff_months": 0,
-                "total_interest": 0
+                "total_interest": 0,
             }]
         return self.cards
-    
+
     def optimize(self, total_debt: float, monthly_payment: float, credit_score: int) -> Dict[str, Any]:
         """Generate credit card optimization recommendations."""
-        
-        avg_apr = 22.5
+        avg_apr = 20.99
         monthly_interest = (total_debt * avg_apr / 100) / 12
-        
+
         recommendations = []
-        
-        if avg_apr > 18:
+        if total_debt > 0 and avg_apr > 15:
             recommendations.append({
                 "type": "balance_transfer",
-                "action": "Transfer balance to 0% APR card",
-                "estimated_savings": round(total_debt * 0.15, 2),
-                "promotional_period": 18,
+                "action": "Transfer balance to 0%–1.99% promotional APR card",
+                "estimated_savings": round(total_debt * 0.14, 2),
+                "promotional_period": 12,
                 "transfer_fee": 3,
-                "top_cards": ["Chase Slate", "Citi Simplicity", "Discover it"]
+                "top_cards": ["MBNA True Line Mastercard", "CIBC Select Visa", "Scotiabank Value Visa"],
             })
-        
+
         recommendations.append({
             "type": "rate_negotiation",
-            "action": "Call issuer to negotiate lower APR",
-            "potential_apr_reduction": 5 if credit_score >= 700 else 3,
-            "estimated_savings": round(total_debt * 0.05, 2),
-            "success_rate": "high" if credit_score >= 720 else "medium"
+            "action": "Switch to a low-rate card (12.99% APR) while carrying a balance",
+            "potential_apr_reduction": 8 if credit_score >= 700 else 5,
+            "estimated_savings": round(total_debt * 0.07, 2),
+            "success_rate": "high" if credit_score >= 720 else "medium",
         })
-        
+
         recommendations.append({
             "type": "payment_strategy",
-            "action": "Use debt avalanche - pay highest APR first",
-            "interest_savings": round(monthly_payment * 2, 2),
-            "additional_months_saved": 6
+            "action": "Use debt avalanche — pay highest APR first",
+            "interest_savings": round(monthly_payment * 1.5, 2),
+            "additional_months_saved": 5,
         })
-        
+
         recommendations.append({
             "type": "credit_utilization",
-            "action": "Keep utilization below 30%",
-            "impact_on_score": "+15-25 points",
-            "current_utilization": 50
+            "action": "Keep per-card and overall utilization below 30%",
+            "impact_on_score": "+15–35 points",
+            "current_utilization": 30,
         })
-        
+
         return {
             "current_state": {
                 "total_debt": total_debt,
                 "average_apr": avg_apr,
-                "monthly_interest": round(monthly_interest, 2)
+                "monthly_interest": round(monthly_interest, 2),
             },
             "recommendations": recommendations,
             "action_plan": [
-                {"step": 1, "action": "Apply for balance transfer card", "timeline": "This week", "impact": "high"},
-                {"step": 2, "action": "Call to negotiate rates", "timeline": "Next 2 weeks", "impact": "medium"},
-                {"step": 3, "action": "Implement avalanche strategy", "timeline": "Immediately", "impact": "medium"}
-            ]
+                {"step": 1, "action": "Compare 0% promotional balance transfer offers", "timeline": "This week", "impact": "high"},
+                {"step": 2, "action": "Automate minimum payments + avalanche surplus", "timeline": "Immediately", "impact": "high"},
+                {"step": 3, "action": "Lower utilization under 30% before major renewals", "timeline": "Next 60 days", "impact": "medium"},
+            ],
         }
-    
-    def balance_transfer_calculator(self, current_balance: float, current_apr: float, transfer_fee: float, promo_apr: float, promo_months: int) -> Dict[str, Any]:
-        """Calculate balance transfer savings."""
-        
+
+    def balance_transfer_calculator(
+        self,
+        current_balance: float,
+        current_apr: float,
+        transfer_fee: float,
+        promo_apr: float,
+        promo_months: int,
+    ) -> Dict[str, Any]:
+        """Calculate balance transfer savings without double-counting transfer fee."""
         current_monthly_interest = (current_balance * current_apr / 100) / 12
         fee_amount = current_balance * (transfer_fee / 100)
-        promo_monthly_interest = 0 if promo_apr == 0 else (current_balance * promo_apr / 100) / 12
-        
+        transferred_principal = current_balance + fee_amount
+        promo_monthly_interest = (
+            0.0 if promo_apr == 0 else (transferred_principal * promo_apr / 100) / 12
+        )
+
         interest_without_transfer = current_monthly_interest * promo_months
-        interest_with_transfer = fee_amount + (promo_monthly_interest * promo_months)
-        
-        savings = interest_without_transfer - interest_with_transfer
-        post_promo_interest = current_balance * 0.22 / 12 if promo_apr > 0 else 0
-        
+        promo_interest_total = promo_monthly_interest * promo_months
+        gross_interest_saved = interest_without_transfer - promo_interest_total
+        net_savings = gross_interest_saved - fee_amount
+        post_promo_interest = current_balance * 0.2099 / 12
+
         return {
             "current_balance": current_balance,
             "current_apr": current_apr,
@@ -107,26 +136,31 @@ class CreditCardService:
                 "fee_percent": transfer_fee,
                 "promotional_apr": promo_apr,
                 "promotional_months": promo_months,
-                "monthly_interest_during_promo": round(promo_monthly_interest, 2)
+                "monthly_interest_during_promo": round(promo_monthly_interest, 2),
             },
             "savings": {
-                "during_promo": round(savings, 2),
-                "total_with_promo": round(savings - fee_amount, 2)
+                "gross_interest_saved": round(gross_interest_saved, 2),
+                "during_promo": round(net_savings, 2),
+                "total_with_promo": round(net_savings, 2),
             },
             "post_promo": {
-                "estimated_apr": 22.99,
-                "monthly_interest": round(post_promo_interest, 2)
+                "estimated_apr": 20.99,
+                "monthly_interest": round(post_promo_interest, 2),
             },
-            "recommendation": "Balance transfer recommended" if savings > 500 else "Consider alternatives"
+            "recommendation": "Balance transfer recommended" if net_savings > 100 else "Consider paying down directly",
         }
-    
-    def calculate_rewards_value(self, monthly_spending: float, rewards_rate: float, annual_fee: float = 0) -> Dict[str, Any]:
+
+    def calculate_rewards_value(
+        self,
+        monthly_spending: float,
+        rewards_rate: float,
+        annual_fee: float = 0,
+    ) -> Dict[str, Any]:
         """Calculate annual rewards value."""
-        
         annual_spending = monthly_spending * 12
         gross_rewards = annual_spending * (rewards_rate / 100)
         net_rewards = gross_rewards - annual_fee
-        
+
         return {
             "annual_spending": annual_spending,
             "rewards_rate": rewards_rate,
@@ -134,166 +168,184 @@ class CreditCardService:
             "annual_fee": annual_fee,
             "net_annual_rewards": round(net_rewards, 2),
             "monthly_rewards": round(gross_rewards / 12, 2),
-            "break_even_spending": (annual_fee / (rewards_rate / 100)) if rewards_rate > 0 else 0
+            "break_even_spending": round((annual_fee / (rewards_rate / 100)), 2) if rewards_rate > 0 else 0,
         }
-    
+
     def add_card(self, card: Dict[str, Any]) -> None:
         """Add a credit card to track."""
+        bal = float(card.get("current_balance", 0) or 0)
+        apr = float(card.get("apr", 0) or 0)
+        limit = max(1.0, float(card.get("credit_limit", 1) or 1))
+        min_pmt = float(card.get("minimum_payment", max(25.0, bal * 0.03)) or 25.0)
         self.cards.append({
             "card_name": card.get("card_name"),
-            "balance": card.get("current_balance", 0),
-            "apr": card.get("apr", 0),
-            "utilization_rate": round((card.get("current_balance", 0) / card.get("credit_limit", 1)) * 100, 2),
-            "monthly_interest": round((card.get("current_balance", 0) * card.get("apr", 0) / 100) / 12, 2),
-            "payoff_months": self._calculate_payoff_months(card.get("current_balance", 0), card.get("apr", 0), card.get("minimum_payment", 100)),
-            "total_interest": self._estimate_total_interest(card.get("current_balance", 0), card.get("apr", 0), card.get("minimum_payment", 100))
+            "balance": bal,
+            "apr": apr,
+            "utilization_rate": round((bal / limit) * 100, 2),
+            "monthly_interest": round((bal * apr / 100) / 12, 2),
+            "payoff_months": self._calculate_payoff_months(bal, apr, min_pmt),
+            "total_interest": self._estimate_total_interest(bal, apr, min_pmt),
         })
-    
+
     def _calculate_payoff_months(self, balance: float, apr: float, payment: float) -> int:
-        """Calculate months to pay off."""
+        """Calculate exact months to pay off a revolving balance."""
         if balance <= 0 or payment <= 0:
             return 0
         monthly_rate = apr / 100 / 12
-        if monthly_rate == 0:
-            return int(balance / payment)
+        if monthly_rate <= 0:
+            return math.ceil(balance / payment)
         if payment <= balance * monthly_rate:
             return 999
-        n = -((payment / monthly_rate) * balance) / (payment - monthly_rate * balance)
-        return min(int(n), 999)
-    
+        n = -math.log(1 - (balance * monthly_rate) / payment) / math.log(1 + monthly_rate)
+        return min(math.ceil(n), 999)
+
     def _estimate_total_interest(self, balance: float, apr: float, payment: float) -> float:
-        """Estimate total interest paid over payoff period."""
-        months = self._calculate_payoff_months(balance, apr, payment)
-        if months >= 999:
-            return 999999
-        total_paid = payment * months
-        return max(0, total_paid - balance)
+        """Simulate declining-balance interest paid over payoff period."""
+        if balance <= 0 or payment <= 0:
+            return 0.0
+        monthly_rate = apr / 100 / 12
+        if payment <= balance * monthly_rate:
+            return 999999.0
+        bal = balance
+        total_interest = 0.0
+        months = 0
+        while bal > 0.01 and months < 999:
+            months += 1
+            interest = bal * monthly_rate
+            total_interest += interest
+            bal = max(0.0, bal + interest - payment)
+        return round(total_interest, 2)
 
     def parse_statement(self, file_content: bytes, filename: str) -> List[Dict[str, Any]]:
-        """Parse credit card statement CSV with robust column detection."""
+        """Parse credit card or bank statement CSV with quote-aware & sign-convention detection."""
         try:
-            # Decode content
-            content_str = file_content.decode('utf-8')
-            df = pd.read_csv(io.StringIO(content_str))
-            
-            # Robust Column Detection
-            columns = df.columns.tolist()
-            
-            # Define common patterns for columns
-            date_patterns = ['date', 'day', 'time']
-            desc_patterns = ['desc', 'merchant', 'transaction', 'name', 'details', 'payee']
-            amount_patterns = ['amount', 'price', 'debit', 'value', 'cost', 'charge']
-            
-            def find_col(patterns):
+            content_str = file_content.decode("utf-8-sig", errors="replace")
+            reader = list(csv.reader(io.StringIO(content_str)))
+            rows = [r for r in reader if any(cell.strip() for cell in r)]
+            if len(rows) < 2:
+                return []
+
+            headers = [h.strip().lower() for h in rows[0]]
+
+            def find_idx(patterns: List[str], fallback: int) -> int:
                 for p in patterns:
-                    match = next((c for c in columns if p in c.lower()), None)
-                    if match: return match
-                return None
+                    for idx, col in enumerate(headers):
+                        if p in col:
+                            return idx
+                return fallback
 
-            date_col = find_col(date_patterns)
-            desc_col = find_col(desc_patterns)
-            amount_col = find_col(amount_patterns)
-            
-            # Fallback to index if detection fails
-            if not date_col: date_col = columns[0]
-            if not desc_col: desc_col = columns[1] if len(columns) > 1 else columns[0]
-            if not amount_col: amount_col = next((c for c in columns if any(p in c.lower() for p in ['amt', 'bal', 'total'])), columns[-1])
+            date_idx = find_idx(["date", "day", "posted"], 0)
+            desc_idx = find_idx(["desc", "merchant", "transaction", "name", "details", "payee"], 1 if len(headers) > 1 else 0)
+            debit_idx = find_idx(["debit", "charge", "withdrawal"], -1)
+            amt_idx = debit_idx if debit_idx >= 0 else find_idx(["amount", "price", "value", "cost", "amt", "total"], len(headers) - 1)
 
-            transactions = []
-            for idx, row in df.iterrows():
-                try:
-                    desc = str(row[desc_col])
-                    
-                    # Clean and parse amount
-                    amount_val = str(row[amount_col])
-                    amount_val = re.sub(r'[^\d.-]', '', amount_val) # Keep only numbers, dots, and minus signs
-                    
-                    if not amount_val or amount_val == '-': continue
-                    
-                    amount = float(amount_val)
-                    date = str(row[date_col])
-                    
-                    # Skip typical payments/credits
-                    desc_lower = desc.lower()
-                    is_payment = any(k in desc_lower for k in ['payment', 'thank you', 'credit card pmnt', 'online pmt', 'autopay'])
-                    is_credit = ('credit' in desc_lower and 'card' not in desc_lower) or amount < 0
-                    
-                    # Exception for rent/mortgage payments
-                    if (is_payment or is_credit) and not any(k in desc_lower for k in ['rent', 'mortgage', 'lease']):
-                        continue
-                        
-                    transactions.append({
-                        "id": f"import_{int(datetime.now().timestamp())}_{idx}",
-                        "date": date,
-                        "description": desc,
-                        "amount": abs(amount),
-                        "category": "Other" # Categorization done in bulk later
-                    })
-                except Exception as e:
-                    print(f"Row parsing error: {e}")
+            parsed_rows = []
+            for idx, row in enumerate(rows[1:]):
+                if len(row) <= max(date_idx, desc_idx, amt_idx):
                     continue
-            
-            # Batch categorize transactions
+                desc = (row[desc_idx] or "Transaction").strip()
+                raw_amt = (row[amt_idx] or "").strip()
+                is_paren_neg = raw_amt.startswith("(") and raw_amt.endswith(")")
+                cleaned_amt = re.sub(r"[^\d.-]", "", raw_amt)
+                if not cleaned_amt or cleaned_amt == "-":
+                    continue
+                try:
+                    amount = float(cleaned_amt)
+                except ValueError:
+                    continue
+                if amount == 0:
+                    continue
+                if is_paren_neg and amount > 0:
+                    amount = -amount
+
+                desc_lower = desc.lower()
+                is_payment = any(
+                    k in desc_lower
+                    for k in ["payment", "thank you", "credit card pmnt", "online pmt", "autopay", "auto pay", "transfer from"]
+                )
+                if is_payment and not any(k in desc_lower for k in ["rent", "mortgage", "lease"]):
+                    continue
+
+                parsed_rows.append({
+                    "idx": idx,
+                    "date": (row[date_idx] or datetime.now().strftime("%Y-%m-%d")).strip(),
+                    "description": desc,
+                    "amount": amount,
+                })
+
+            neg_count = sum(1 for r in parsed_rows if r["amount"] < 0)
+            pos_count = sum(1 for r in parsed_rows if r["amount"] > 0)
+            purchases_are_negative = neg_count > pos_count
+
+            transactions: List[Dict[str, Any]] = []
+            ts = int(datetime.now().timestamp())
+            for r in parsed_rows:
+                amt = r["amount"]
+                if purchases_are_negative and amt > 0 and neg_count > 0:
+                    continue
+                if not purchases_are_negative and amt < 0 and pos_count > 0:
+                    continue
+                transactions.append({
+                    "id": f"import_{ts}_{r['idx']}",
+                    "date": r["date"],
+                    "description": r["description"],
+                    "amount": round(abs(amt), 2),
+                    "category": "Other",
+                })
+
             return self.batch_categorize(transactions)
-            
         except Exception as e:
-            print(f"Error parsing statement: {e}")
+            print(f"Error parsing statement ({filename}): {e}")
             return []
 
     def batch_categorize(self, transactions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        """Categorize a list of transactions using AI or Smart Heuristics."""
+        """Categorize transactions using configured Gemini model or deterministic heuristics."""
+        if not transactions:
+            return []
         api_key = os.getenv("GOOGLE_API_KEY")
-        
-        if api_key:
+        model_name = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
+
+        if api_key and genai is not None and len(transactions) <= 80:
             try:
                 genai.configure(api_key=api_key)
-                model = genai.GenerativeModel('gemini-pro')
-                
-                # Prepare prompt
-                tx_list = [f"{t['description']} (${t['amount']})" for t in transactions]
-                prompt = f"""
-                Categorize these credit card transactions into one of these categories:
-                Housing, Transportation, Food, Healthcare, Entertainment, Shopping, Utilities, Other
-                
-                Transactions:
-                {', '.join(tx_list)}
-                
-                Return ONLY a JSON list of category names in the same order.
-                Example: ["Food", "Shopping", "Other"]
-                """
-                
+                model = genai.GenerativeModel(model_name)
+                tx_list = [f"{i}: {t['description']} (${t['amount']})" for i, t in enumerate(transactions)]
+                prompt = (
+                    f"Categorize each transaction into exact one of: {', '.join(VALID_CATEGORIES)}.\n"
+                    f"Transactions:\n" + "\n".join(tx_list) + "\n"
+                    "Return ONLY a valid JSON array of category strings in the exact same order."
+                )
                 response = model.generate_content(prompt)
-                categories = re.findall(r'"([^"]*)"', response.text)
-                
-                if len(categories) == len(transactions):
-                    for i in range(len(transactions)):
-                        transactions[i]['category'] = categories[i] if categories[i] in ['Housing', 'Transportation', 'Food', 'Healthcare', 'Entertainment', 'Shopping', 'Utilities', 'Other'] else 'Other'
-                    return transactions
+                raw_text = (response.text or "").strip()
+                match = re.search(r"\[.*\]", raw_text, re.DOTALL)
+                if match:
+                    categories = json.loads(match.group(0))
+                    if isinstance(categories, list) and len(categories) == len(transactions):
+                        for i, cat in enumerate(categories):
+                            transactions[i]["category"] = cat if cat in VALID_CATEGORIES else self.categorize_transaction(transactions[i]["description"])
+                        return transactions
             except Exception as e:
-                print(f"Gemini AI error, falling back to heuristics: {e}")
+                print(f"Gemini categorization fallback to heuristics: {e}")
 
-        # Fallback to Smart Heuristics
         for tx in transactions:
-            tx['category'] = self.categorize_transaction(tx['description'])
+            tx["category"] = self.categorize_transaction(tx["description"])
         return transactions
 
     def categorize_transaction(self, description: str) -> str:
-        """Enhanced Smart Heuristics categorization."""
+        """Smart Canadian & US merchant categorization heuristics."""
         desc = description.lower()
-        
-        # Comprehensive Keyword Map
         cat_map = {
-            'Housing': ['rent', 'mortgage', 'lease', 'home depot', 'lowes', 'ikea', 'sherwin', 'zillow', 'apartments', 'storage'],
-            'Transportation': ['uber', 'lyft', 'gas', 'shell', 'exxon', 'chevron', 'parking', 'transit', 'train', 'bus', 'delta', 'united', 'airline', 'hertz', 'enterprise', 'tesla', 'chevrolet', 'ford', 'toyota', 'honda', 'nissan', 'bmw', 'mercedes', 'auto', 'tire', 'garage', 'speedway', 'wawa', '7-eleven', 'valero', 'bp', 'mobil', 'arco', 'sunoco'],
-            'Food': ['restaurant', 'cafe', 'grocery', 'kroger', 'whole foods', 'starbucks', 'mcdonald', 'taco bell', 'subway', 'door dash', 'ubereats', 'publix', 'safeway', 'walmart', 'aldi', 'trader joe', 'costco', 'dunkin', 'chipotle', 'chick-fil-a', 'domino', 'pizza', 'grubhub', 'instacart', 'winndixie', 'target', 'sprouts', 'wegman', 'harris teeter', 'bakery', 'steak', 'grill', 'bistro', 'pub', 'bar', 'sushi', 'thai', 'italian', 'chinese', 'mexican'],
-            'Healthcare': ['pharmacy', 'cvs', 'walgreens', 'doctor', 'hospital', 'medical', 'dental', 'vision', 'blue cross', 'aetna', 'cigna', 'unitedhealthcare', 'dentist', 'physician', 'clinic', 'urgent care', 'rite aid', 'health', 'fitness', 'gym', 'planet fitness', 'yoga', 'crossfit'],
-            'Entertainment': ['netflix', 'spotify', 'cinema', 'movie', 'game', 'nintendo', 'playstation', 'xbox', 'hulu', 'disney+', 'amc', 'regal', 'steam', 'epic games', 'twitch', 'ticketmaster', 'stubhub', 'zoo', 'museum', 'concert', 'theater', 'paramount', 'hbo', 'apple tv', 'audible', 'kindle', 'roblox'],
-            'Shopping': ['amazon', 'target', 'best buy', 'clothing', 'nike', 'adidas', 'apple', 'macys', 'nordstrom', 'walmart', 'ebay', 'etsy', 'kohls', 'gap', 'old navy', 'banana republic', 'jcrew', 'zara', 'h&m', 'sephora', 'ulta', 'marshalls', 'tj maxx', 'ross', 'dick', 'lululemon', 'patagonia', 'north face', 'rei', 'microsoft', 'dell', 'hp', 'samsung'],
-            'Utilities': ['electric', 'water', 'gas', 'internet', 'comcast', 'at&t', 'verizon', 't-mobile', 'utility', 'con ed', 'pg&e', 'spectrum', 'cox', 'xfinity', 'dish', 'directv', 'garbage', 'sewer', 'google fiber', 'mint mobile', 'boost mobile', 'cricket'],
+            "Housing": ["rent", "mortgage", "lease", "home depot", "lowes", "rona", "canadian tire", "ikea", "condo", "property tax", "storage"],
+            "Childcare & Family": ["daycare", "childcare", "school", "tuition", "kids", "baby", "camp", "ymca"],
+            "Insurance": ["insurance", "intact", "aviva", "desjardins", "manulife", "sun life", "canada life", "geico", "allstate"],
+            "Utilities": ["hydro", "enbridge", "epcor", "fortis", "electric", "water", "internet", "rogers", "bell", "telus", "fido", "koodo", "freedom mobile", "verizon", "comcast", "at&t", "utility"],
+            "Food": ["grocery", "loblaws", "no frills", "superstore", "sobeys", "metro", "freshco", "farm boy", "costco", "walmart", "whole foods", "trader joe", "kroger", "safeway", "restaurant", "cafe", "tim hortons", "starbucks", "mcdonald", "subway", "ubereats", "doordash", "skip", "instacart", "pizza", "sushi", "bakery"],
+            "Transportation": ["uber", "lyft", "gas", "esso", "petro", "shell", "chevron", "husky", "pioneer", "parking", "presto", "ttc", "translink", "go transit", "via rail", "air canada", "westjet", "airline", "auto", "tire", "garage"],
+            "Healthcare": ["pharmacy", "shoppers drug", "rexall", "jean coutu", "cvs", "walgreens", "doctor", "hospital", "medical", "dental", "dentist", "optometrist", "clinic", "physio", "gym", "goodlife", "fitness"],
+            "Entertainment": ["netflix", "spotify", "disney", "crave", "apple.com/bill", "prime video", "hulu", "cinema", "cineplex", "movie", "steam", "playstation", "xbox", "nintendo", "ticketmaster", "concert"],
+            "Shopping": ["amazon", "amzn", "best buy", "apple", "winners", "homesense", "marshalls", "indigo", "chapters", "lululemon", "aritzia", "uniqlo", "zara", "h&m", "nike", "sephora", "dollarama", "target", "ebay", "etsy"],
         }
-        
         for category, keywords in cat_map.items():
             if any(k in desc for k in keywords):
                 return category
-                
-        return 'Other'
+        return "Other"

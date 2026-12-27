@@ -42,6 +42,9 @@ import { useFinance, InvestmentItem, StockHolding } from '../context/FinanceCont
 import { formatMoney } from '../lib/financeMath';
 import {
   fetchYahooQuotes,
+  searchYahooTickers,
+  YahooTickerSearchItem,
+  getHoldingFxFactor,
   computeAccountValueWithHoldings,
   computeHoldingsMarketValue,
   shouldAutoSyncStocks,
@@ -51,8 +54,18 @@ import {
 
 type Investment = InvestmentItem;
 
+const POPULAR_TICKERS = ['VFV.TO', 'XEQT.TO', 'XIU.TO', 'SHOP.TO', 'RY.TO', 'AAPL', 'MSFT', 'NVDA'];
+
 const InvestmentsTracker: React.FC = () => {
-  const { investments, addInvestment, updateInvestment, removeInvestment, preferences } = useFinance();
+  const {
+    investments,
+    income,
+    addInvestment,
+    updateInvestment,
+    removeInvestment,
+    preferences,
+    updatePreferences,
+  } = useFinance();
   const currency = preferences.currency;
 
   const [showAddModal, setShowAddModal] = useState(false);
@@ -83,7 +96,22 @@ const InvestmentsTracker: React.FC = () => {
   const [syncingStocks, setSyncingStocks] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [lastSyncTs, setLastSyncTs] = useState<string | null>(() => getLastStocksSyncTime());
+  const [tickerResults, setTickerResults] = useState<YahooTickerSearchItem[]>([]);
+  const [editingRoomKey, setEditingRoomKey] = useState<'tfsa' | 'rrsp' | 'resp' | null>(null);
+  const [roomDraft, setRoomDraft] = useState('');
   const autoSyncedRef = useRef(false);
+
+  useEffect(() => {
+    const q = stockForm.symbol.trim();
+    if (q.length < 2 || editingHoldingId) {
+      setTickerResults([]);
+      return;
+    }
+    const timer = setTimeout(() => {
+      void searchYahooTickers(q).then((items) => setTickerResults(items.slice(0, 6)));
+    }, 260);
+    return () => clearTimeout(timer);
+  }, [stockForm.symbol, editingHoldingId]);
 
   const managingAccount = useMemo(
     () => investments.find((i) => i.id === managingAccountId) || null,
@@ -103,26 +131,31 @@ const InvestmentsTracker: React.FC = () => {
   );
 
   const totalStockValue = useMemo(
-    () => allHoldings.reduce((s, x) => s + x.holding.shares * (x.holding.lastPrice ?? x.holding.avgCost ?? 0), 0),
-    [allHoldings]
+    () =>
+      allHoldings.reduce((s, { holding }) => {
+        const fx = getHoldingFxFactor(holding, currency);
+        return s + holding.shares * (holding.lastPrice ?? holding.avgCost ?? 0) * fx;
+      }, 0),
+    [allHoldings, currency]
   );
 
   const totalStockCostBasis = useMemo(
     () =>
-      allHoldings.reduce(
-        (s, x) => s + x.holding.shares * (x.holding.avgCost ?? x.holding.lastPrice ?? 0),
-        0
-      ),
-    [allHoldings]
+      allHoldings.reduce((s, { holding }) => {
+        const fx = getHoldingFxFactor(holding, currency);
+        return s + holding.shares * (holding.avgCost ?? holding.lastPrice ?? 0) * fx;
+      }, 0),
+    [allHoldings, currency]
   );
 
   const totalStockDayChange = useMemo(
     () =>
       allHoldings.reduce((s, { holding }) => {
         if (holding.lastPrice === undefined || holding.previousClose === undefined) return s;
-        return s + holding.shares * (holding.lastPrice - holding.previousClose);
+        const fx = getHoldingFxFactor(holding, currency);
+        return s + holding.shares * (holding.lastPrice - holding.previousClose) * fx;
       }, 0),
-    [allHoldings]
+    [allHoldings, currency]
   );
 
   const syncAllStocksWithYahoo = useCallback(
@@ -140,8 +173,9 @@ const InvestmentsTracker: React.FC = () => {
       setSyncingStocks(true);
       if (!silent) setSyncError(null);
       try {
-        const res = await fetchYahooQuotes(symbols);
+        const res = await fetchYahooQuotes(symbols, currency);
         const nowIso = res.fetchedAt || new Date().toISOString();
+        const fxMap = res.fxRatesToTarget || { [currency]: 1 };
 
         for (const inv of investments) {
           if (!inv.holdings || inv.holdings.length === 0) continue;
@@ -150,6 +184,8 @@ const InvestmentsTracker: React.FC = () => {
             const q = res.quotes[h.symbol.trim().toUpperCase()];
             if (!q) return h;
             changed = true;
+            const quoteCcy = (q.currency || currency).toUpperCase();
+            const fx = fxMap[quoteCcy] ?? 1;
             return {
               ...h,
               symbol: q.symbol,
@@ -157,13 +193,18 @@ const InvestmentsTracker: React.FC = () => {
               lastPrice: q.price,
               previousClose: q.previousClose,
               dayChangePercent: q.dayChangePercent,
-              currency: q.currency,
+              currency: quoteCcy,
+              fxToPortfolio: fx,
               lastSyncedAt: nowIso,
             };
           });
 
           if (changed) {
-            const nextVal = computeAccountValueWithHoldings(nextHoldings, inv.cash_balance || '0');
+            const nextVal = computeAccountValueWithHoldings(
+              nextHoldings,
+              inv.cash_balance || '0',
+              currency
+            );
             const { id: _id, ...rest } = inv;
             await updateInvestment(inv.id, {
               ...rest,
@@ -335,7 +376,7 @@ const InvestmentsTracker: React.FC = () => {
       const cashBal = existing?.cash_balance;
       const computedVal =
         holdings && holdings.length > 0
-          ? String(computeAccountValueWithHoldings(holdings, cashBal || '0'))
+          ? String(computeAccountValueWithHoldings(holdings, cashBal || '0', currency))
           : newInvestment.value || '0';
 
       const payload: Omit<Investment, 'id'> = {
@@ -398,20 +439,24 @@ const InvestmentsTracker: React.FC = () => {
       previousClose?: number;
       dayChangePercent?: number;
       currency?: string;
+      fxToPortfolio?: number;
       updatedAt?: string;
     } = { symbol };
 
     try {
-      const res = await fetchYahooQuotes([symbol]);
+      const res = await fetchYahooQuotes([symbol], currency);
       const q = res.quotes[symbol];
       if (q) {
+        const qCcy = (q.currency || currency).toUpperCase();
+        const fx = res.fxRatesToTarget?.[qCcy] ?? 1;
         quoteData = {
           symbol: q.symbol,
           name: q.name,
           price: q.price,
           previousClose: q.previousClose,
           dayChangePercent: q.dayChangePercent,
-          currency: q.currency,
+          currency: qCcy,
+          fxToPortfolio: fx,
           updatedAt: q.updatedAt,
         };
       } else if (res.errors?.[symbol]) {
@@ -438,6 +483,7 @@ const InvestmentsTracker: React.FC = () => {
       previousClose: quoteData.previousClose ?? existingTarget?.previousClose,
       dayChangePercent: quoteData.dayChangePercent ?? existingTarget?.dayChangePercent,
       currency: quoteData.currency ?? existingTarget?.currency ?? currency,
+      fxToPortfolio: quoteData.fxToPortfolio ?? existingTarget?.fxToPortfolio ?? 1,
       lastSyncedAt: quoteData.updatedAt || existingTarget?.lastSyncedAt,
     };
 
@@ -445,7 +491,7 @@ const InvestmentsTracker: React.FC = () => {
       ? existingHoldings.map((h) => (h.id === editingHoldingId ? nextHolding : h))
       : [...existingHoldings, nextHolding];
 
-    const nextVal = computeAccountValueWithHoldings(nextHoldings, cashBalanceDraft || '0');
+    const nextVal = computeAccountValueWithHoldings(nextHoldings, cashBalanceDraft || '0', currency);
     const { id: _id, ...rest } = managingAccount;
     await updateInvestment(managingAccount.id, {
       ...rest,
@@ -464,7 +510,7 @@ const InvestmentsTracker: React.FC = () => {
     const nextHoldings = (account.holdings || []).filter((h) => h.id !== holdingId);
     const nextVal =
       nextHoldings.length > 0
-        ? computeAccountValueWithHoldings(nextHoldings, account.cash_balance || '0')
+        ? computeAccountValueWithHoldings(nextHoldings, account.cash_balance || '0', currency)
         : parseFloat(account.cash_balance || account.value || '0') || 0;
     const { id: _id, ...rest } = account;
     await updateInvestment(account.id, {
@@ -478,7 +524,7 @@ const InvestmentsTracker: React.FC = () => {
   const handleSaveCashBalance = async () => {
     if (!managingAccount) return;
     const holdings = managingAccount.holdings || [];
-    const nextVal = computeAccountValueWithHoldings(holdings, cashBalanceDraft || '0');
+    const nextVal = computeAccountValueWithHoldings(holdings, cashBalanceDraft || '0', currency);
     const { id: _id, ...rest } = managingAccount;
     await updateInvestment(managingAccount.id, {
       ...rest,
@@ -728,6 +774,144 @@ const InvestmentsTracker: React.FC = () => {
               })}
             </div>
           </Card>
+
+          {/* Registered Tax-Sheltered Contribution Room Tracker */}
+          {(() => {
+            const tfsaUsed = investments
+              .filter((i) => i.type === 'tfsa')
+              .reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
+            const rrspUsed = investments
+              .filter((i) => i.type === 'rrsp')
+              .reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
+            const respUsed = investments
+              .filter((i) => i.type === 'resp')
+              .reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
+
+            const annualEarnedEst =
+              income
+                .filter((inc) => inc.source_type === 'salary' || inc.source_type === 'freelance')
+                .reduce((s, inc) => s + (parseFloat(inc.amount) || 0) * 12, 0) || 100000;
+            const defaultRrspLimit = Math.min(32490, Math.round(annualEarnedEst * 0.18));
+
+            const tfsaLimit = parseFloat(preferences.registeredLimits?.tfsaRoom || '95000') || 95000;
+            const rrspLimit =
+              parseFloat(preferences.registeredLimits?.rrspRoom || String(Math.max(defaultRrspLimit, rrspUsed))) ||
+              Math.max(defaultRrspLimit, 32490);
+            const respLimit = parseFloat(preferences.registeredLimits?.respRoom || '50000') || 50000;
+
+            const rooms: {
+              key: 'tfsa' | 'rrsp' | 'resp';
+              field: 'tfsaRoom' | 'rrspRoom' | 'respRoom';
+              label: string;
+              used: number;
+              limit: number;
+              bar: string;
+              note: string;
+            }[] = [
+              {
+                key: 'tfsa',
+                field: 'tfsaRoom',
+                label: 'TFSA Cumulative Room',
+                used: tfsaUsed,
+                limit: tfsaLimit,
+                bar: 'bg-emerald-500',
+                note: '2026 annual addition: $7,000',
+              },
+              {
+                key: 'rrsp',
+                field: 'rrspRoom',
+                label: 'RRSP Deduction Limit',
+                used: rrspUsed,
+                limit: rrspLimit,
+                bar: 'bg-blue-500',
+                note: '18% of prior-year earned income (up to $32,490/yr)',
+              },
+              {
+                key: 'resp',
+                field: 'respRoom',
+                label: 'RESP Lifetime Room',
+                used: respUsed,
+                limit: respLimit,
+                bar: 'bg-amber-500',
+                note: '$50,000 lifetime cap per beneficiary + 20% CESG match',
+              },
+            ];
+
+            return (
+              <Card
+                title="Registered Contribution Room (TFSA · RRSP · RESP)"
+                subtitle="Click any room limit to customize from your CRA My Account notice"
+                className="lg:col-span-2"
+              >
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  {rooms.map((r) => {
+                    const remaining = Math.max(0, r.limit - r.used);
+                    const pct = r.limit > 0 ? Math.min(100, (r.used / r.limit) * 100) : 0;
+                    return (
+                      <div
+                        key={r.key}
+                        className="p-4 rounded-2xl bg-[#F4F6F9]/80 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800 space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-slate-900 dark:text-white">{r.label}</span>
+                          {editingRoomKey === r.key ? (
+                            <div className="flex items-center gap-1">
+                              <input
+                                type="number"
+                                min={0}
+                                value={roomDraft}
+                                onChange={(e) => setRoomDraft(e.target.value)}
+                                className="w-24 px-2 py-0.5 text-xs border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 rounded"
+                                autoFocus
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  updatePreferences({
+                                    registeredLimits: {
+                                      ...(preferences.registeredLimits || {}),
+                                      [r.field]: roomDraft || String(r.limit),
+                                    },
+                                  });
+                                  setEditingRoomKey(null);
+                                }}
+                                className="text-[11px] font-bold text-emerald-600 hover:underline"
+                              >
+                                Save
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingRoomKey(r.key);
+                                setRoomDraft(String(r.limit));
+                              }}
+                              className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-1 tabular-nums"
+                            >
+                              Limit {formatMoney(r.limit, currency)} <Pencil className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex items-baseline justify-between tabular-nums">
+                          <span className="text-lg font-heading font-bold text-slate-900 dark:text-white">
+                            {formatMoney(r.used, currency)}
+                          </span>
+                          <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                            {formatMoney(remaining, currency)} room left
+                          </span>
+                        </div>
+                        <div className="w-full h-2 rounded-full bg-white dark:bg-slate-900 overflow-hidden">
+                          <div className={`h-full rounded-full ${r.bar}`} style={{ width: `${pct}%` }} />
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">{r.note}</p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </Card>
+            );
+          })()}
         </div>
       )}
 
@@ -769,14 +953,24 @@ const InvestmentsTracker: React.FC = () => {
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800 tabular-nums">
                     {allHoldings.map(({ holding, account }) => {
                       const price = holding.lastPrice ?? holding.avgCost ?? 0;
-                      const mktVal = holding.shares * price;
-                      const costBasis = holding.avgCost !== undefined ? holding.shares * holding.avgCost : null;
+                      const fx = getHoldingFxFactor(holding, currency);
+                      const quoteCcy = (holding.currency || currency).toUpperCase();
+                      const mktVal = holding.shares * price * fx;
+                      const costBasis =
+                        holding.avgCost !== undefined ? holding.shares * holding.avgCost * fx : null;
                       const gain = costBasis !== null ? mktVal - costBasis : null;
                       const dayPct = holding.dayChangePercent ?? 0;
                       return (
                         <tr key={holding.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                           <td className="py-2.5 px-3">
-                            <p className="font-bold text-slate-900 dark:text-white">{holding.symbol}</p>
+                            <div className="flex items-center gap-1.5">
+                              <p className="font-bold text-slate-900 dark:text-white">{holding.symbol}</p>
+                              {quoteCcy !== currency && (
+                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+                                  {quoteCcy}
+                                </span>
+                              )}
+                            </div>
                             <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[180px]">
                               {holding.name || holding.symbol}
                             </p>
@@ -793,7 +987,7 @@ const InvestmentsTracker: React.FC = () => {
                             {holding.shares}
                           </td>
                           <td className="py-2.5 px-3 text-right font-medium text-slate-900 dark:text-white">
-                            {formatMoney(price, currency, 2)}
+                            {formatMoney(price, quoteCcy, 2)}
                           </td>
                           <td
                             className={`py-2.5 px-3 text-right font-semibold ${
@@ -1376,7 +1570,10 @@ const InvestmentsTracker: React.FC = () => {
               <div className="text-xs tabular-nums text-slate-600 dark:text-slate-300">
                 Stocks:{' '}
                 <strong className="text-slate-900 dark:text-white">
-                  {formatMoney(computeHoldingsMarketValue(managingAccount.holdings || []), currency)}
+                  {formatMoney(
+                    computeHoldingsMarketValue(managingAccount.holdings || [], currency),
+                    currency
+                  )}
                 </strong>{' '}
                 · Total Account:{' '}
                 <strong className="text-emerald-600 dark:text-emerald-400">
@@ -1385,19 +1582,64 @@ const InvestmentsTracker: React.FC = () => {
               </div>
             </div>
 
+            {/* Popular Quick-Pick Tickers */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] text-slate-500 dark:text-slate-400 mr-1">Popular:</span>
+              {POPULAR_TICKERS.map((sym) => (
+                <button
+                  key={sym}
+                  type="button"
+                  onClick={() => {
+                    setStockForm((prev) => ({ ...prev, symbol: sym }));
+                    setTickerResults([]);
+                  }}
+                  className="px-2 py-0.5 text-[11px] font-mono font-semibold rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 hover:text-indigo-600"
+                >
+                  {sym}
+                </button>
+              ))}
+            </div>
+
             {/* Add / Edit Stock Form */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-              <div className="sm:col-span-4">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end relative">
+              <div className="sm:col-span-4 relative">
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                  Yahoo Ticker *
+                  Yahoo Ticker or Name *
                 </label>
                 <input
                   type="text"
-                  placeholder="e.g., VFV.TO or AAPL"
+                  placeholder="e.g., VFV.TO or Apple"
                   value={stockForm.symbol}
                   onChange={(e) => setStockForm({ ...stockForm, symbol: e.target.value.toUpperCase() })}
                   className="w-full px-3 py-2 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none font-mono"
                 />
+                {tickerResults.length > 0 && (
+                  <div className="absolute left-0 right-0 top-full mt-1 z-30 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                    {tickerResults.map((item) => (
+                      <button
+                        key={item.symbol}
+                        type="button"
+                        onClick={() => {
+                          setStockForm((prev) => ({ ...prev, symbol: item.symbol }));
+                          setTickerResults([]);
+                        }}
+                        className="w-full px-3 py-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold font-mono text-slate-900 dark:text-white">
+                            {item.symbol}
+                          </p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                            {item.name}
+                          </p>
+                        </div>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 shrink-0">
+                          {item.exchange}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
               <div className="sm:col-span-3">
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
