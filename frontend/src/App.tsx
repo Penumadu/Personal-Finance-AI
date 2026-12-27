@@ -3,9 +3,7 @@ import {
   LayoutGrid,
   CreditCard,
   DollarSign,
-  Building2,
   Settings,
-  PieChart,
   X,
   User,
   Bell,
@@ -19,10 +17,12 @@ import {
   Check,
   Search,
   ArrowRight,
-  FileText,
   Download,
   Upload,
   Calendar,
+  TrendingUp,
+  Landmark,
+  BarChart3,
 } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { FinanceProvider, useFinance } from './context/FinanceContext';
@@ -181,6 +181,7 @@ const AppContent: React.FC = () => {
       matchIds?: Page[];
       label: string;
       icon: React.ComponentType<{ className?: string }>;
+      iconBg: string;
       badge?: string;
       badgeTone?: 'red' | 'emerald' | 'slate';
     }[];
@@ -188,26 +189,48 @@ const AppContent: React.FC = () => {
     {
       heading: 'Workspace',
       items: [
-        { id: 'dashboard', label: 'Dashboard', icon: LayoutGrid },
-        { id: 'summary', label: 'Family Report', icon: FileText },
-        { id: 'insights', label: 'Optimization Lab', icon: Sparkles },
+        {
+          id: 'dashboard',
+          label: 'Dashboard',
+          icon: LayoutGrid,
+          iconBg: 'bg-violet-50 text-[#7C4DFF] dark:bg-violet-950/70 dark:text-violet-300',
+        },
+        {
+          id: 'summary',
+          label: 'Family Report',
+          icon: BarChart3,
+          iconBg: 'bg-sky-50 text-[#1D9BF0] dark:bg-sky-950/70 dark:text-sky-300',
+        },
+        {
+          id: 'insights',
+          label: 'Optimization Lab',
+          icon: Sparkles,
+          iconBg: 'bg-orange-50 text-[#FF4A22] dark:bg-orange-950/70 dark:text-orange-300',
+        },
       ],
     },
     {
       heading: 'Planning & Accounts',
       items: [
-        { id: 'income', label: 'Income & Tax', icon: DollarSign },
+        {
+          id: 'income',
+          label: 'Income & Tax',
+          icon: DollarSign,
+          iconBg: 'bg-emerald-50 text-[#16A34A] dark:bg-emerald-950/70 dark:text-emerald-300',
+        },
         {
           id: 'budget',
           label: 'Budget & Bills',
           icon: Wallet,
+          iconBg: 'bg-amber-50 text-amber-600 dark:bg-amber-950/70 dark:text-amber-300',
           badge: shellCashFlow.isDeficit ? 'Deficit' : 'Surplus',
           badgeTone: shellCashFlow.isDeficit ? 'red' : 'emerald',
         },
         {
           id: 'mortgage',
           label: 'Mortgages',
-          icon: Building2,
+          icon: Landmark,
+          iconBg: 'bg-indigo-50 text-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-300',
           badge: mortgages.length > 0 ? String(mortgages.length) : undefined,
           badgeTone: 'slate',
         },
@@ -216,24 +239,30 @@ const AppContent: React.FC = () => {
           matchIds: ['debt', 'credit-card'],
           label: 'Loans & Credit',
           icon: CreditCard,
+          iconBg: 'bg-rose-50 text-rose-600 dark:bg-rose-950/70 dark:text-rose-300',
           badge: activeDebtCount > 0 ? String(activeDebtCount) : undefined,
           badgeTone: 'slate',
         },
-        { id: 'investments', label: 'Investments', icon: PieChart },
+        {
+          id: 'investments',
+          label: 'Investments',
+          icon: TrendingUp,
+          iconBg: 'bg-purple-50 text-[#7C4DFF] dark:bg-purple-950/70 dark:text-purple-300',
+        },
       ],
     },
   ];
 
   const allCommandItems = [
     { id: 'dashboard' as Page, label: 'Dashboard Overview', icon: LayoutGrid },
-    { id: 'summary' as Page, label: 'Family Financial Report & PDF', icon: FileText },
+    { id: 'summary' as Page, label: 'Family Financial Report & PDF', icon: BarChart3 },
     { id: 'insights' as Page, label: 'Optimization & What-If Lab', icon: Sparkles },
     { id: 'income' as Page, label: 'Income & Tax Engine', icon: DollarSign },
     { id: 'budget' as Page, label: 'Budget & Recurring Bills', icon: Wallet },
-    { id: 'mortgage' as Page, label: 'Mortgages & BoC Rate Simulator', icon: Building2 },
+    { id: 'mortgage' as Page, label: 'Mortgages & BoC Rate Simulator', icon: Landmark },
     { id: 'debt' as Page, label: 'Loans (Car, LOC, HELOC) & Credit Hub', icon: CreditCard },
     { id: 'credit-card' as Page, label: 'Credit Cards & Balance Transfer', icon: CreditCard },
-    { id: 'investments' as Page, label: 'Investments & Registered Room (TFSA/RRSP/RESP)', icon: PieChart },
+    { id: 'investments' as Page, label: 'Investments & Registered Room (TFSA/RRSP/RESP)', icon: TrendingUp },
   ];
 
   const renderPage = () => {
@@ -290,21 +319,21 @@ const AppContent: React.FC = () => {
       />
 
       {/* Outcrowd Floating Bento Left Sidebar Dock */}
-      <aside className="hidden lg:flex w-[252px] shrink-0 flex-col justify-between bg-white dark:bg-[#131722] border border-white/90 dark:border-slate-800/90 rounded-[24px] shadow-[0_10px_28px_-10px_rgba(15,23,42,0.07),0_1px_3px_rgba(15,23,42,0.03)] sticky top-3.5 my-3.5 ml-3.5 h-[calc(100vh-1.75rem)] px-4 py-5 select-none">
+      <aside className="hidden lg:flex w-[260px] shrink-0 flex-col justify-between bg-white/95 dark:bg-[#131722]/95 backdrop-blur-md border border-white/90 dark:border-slate-800/90 rounded-[24px] shadow-[0_12px_32px_-12px_rgba(15,23,42,0.08),0_1px_3px_rgba(15,23,42,0.03)] sticky top-3.5 my-3.5 ml-3.5 h-[calc(100vh-1.75rem)] px-3.5 py-5 select-none">
         <div className="space-y-6">
           {/* Brand Header */}
           <div className="flex items-center justify-between px-2">
             <div className="flex items-center gap-3">
               <div
-                className="relative w-9 h-9 rounded-2xl bg-[#111827] dark:bg-[#7C4DFF] text-white flex items-center justify-center shadow-sm"
+                className="relative w-10 h-10 rounded-2xl bg-gradient-to-br from-[#111827] to-[#27324A] dark:from-[#7C4DFF] dark:to-[#5B32D6] text-white flex items-center justify-center shadow-md shadow-slate-900/10"
                 aria-hidden="true"
               >
-                <DollarSign className="w-4 h-4" />
+                <DollarSign className="w-4.5 h-4.5" />
                 <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#FF4A22] ring-2 ring-white dark:ring-[#131722]" />
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <span className="text-base font-heading font-semibold text-[#111827] dark:text-white tracking-[-0.02em]">
+                  <span className="text-base font-heading font-bold text-[#111827] dark:text-white tracking-[-0.02em]">
                     FinanceAI
                   </span>
                   {user.isAnonymous && (
@@ -313,7 +342,7 @@ const AppContent: React.FC = () => {
                     </span>
                   )}
                 </div>
-                <p className="text-[11px] text-slate-400 truncate max-w-[140px]">
+                <p className="text-[11px] text-slate-400 truncate max-w-[145px]">
                   {preferences.householdName}
                 </p>
               </div>
@@ -324,7 +353,7 @@ const AppContent: React.FC = () => {
           <nav className="space-y-5" aria-label="Primary Sidebar">
             {navGroups.map((group) => (
               <div key={group.heading}>
-                <p className="px-3 mb-2 text-[11px] font-medium text-slate-400 dark:text-slate-500">
+                <p className="px-2.5 mb-2 text-[10px] font-semibold uppercase tracking-[0.08em] text-slate-400 dark:text-slate-500">
                   {group.heading}
                 </p>
                 <div className="space-y-1">
@@ -338,20 +367,20 @@ const AppContent: React.FC = () => {
                         key={item.id}
                         type="button"
                         onClick={() => setCurrentPage(item.id)}
-                        className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl text-left text-[13px] transition-all duration-150 group ${
+                        className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-2xl text-left text-[13px] transition-all duration-150 group ${
                           active
-                            ? 'bg-[#111827] dark:bg-[#7C4DFF] text-white font-semibold shadow-sm'
+                            ? 'bg-[#111827] dark:bg-[#7C4DFF] text-white font-semibold shadow-[0_6px_18px_-6px_rgba(17,24,39,0.35)]'
                             : 'text-slate-600 dark:text-slate-400 hover:bg-[#F4F5F8] dark:hover:bg-slate-800/70 hover:text-[#111827] dark:hover:text-white font-medium'
                         }`}
                       >
-                        <span className="flex items-center gap-3 min-w-0">
-                          <Icon
-                            className={`w-4 h-4 shrink-0 ${
-                              active
-                                ? 'text-white'
-                                : 'text-slate-400 group-hover:text-[#111827] dark:group-hover:text-slate-200'
+                        <span className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105 ${
+                              active ? 'bg-white/15 text-white' : item.iconBg
                             }`}
-                          />
+                          >
+                            <Icon className="w-4 h-4" />
+                          </span>
                           <span className="truncate">{item.label}</span>
                         </span>
                         {item.badge && (

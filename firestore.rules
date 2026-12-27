@@ -1,0 +1,498 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // This security rules file assumes the following data structures
+    // derived from frontend/src/context/FinanceContext.tsx:
+    //
+    // 1. Collection: budgets
+    //    Document ID: {userId} (matches Firebase Auth UID)
+    //    Fields:
+    //      - limits: list (required, max 200 items) - array of { category: string, limit: string }
+    //
+    // 2. Collection: goals
+    //    Document ID: {userId} (matches Firebase Auth UID)
+    //    Fields:
+    //      - items: list (required, max 100 items) - array of FinancialGoalItem maps
+    //
+    // 3. Collection: user_preferences
+    //    Document ID: {userId} (matches Firebase Auth UID)
+    //    Fields:
+    //      - fullName: string (required, 0..100 chars)
+    //      - householdName: string (required, 0..100 chars)
+    //      - currency: string (required, enum: CAD | USD | EUR | GBP)
+    //      - effectiveTaxRate: number (required, 0..100)
+    //      - useNetIncome: bool (required)
+    //      - darkMode: bool (required)
+    //      - notifications: map (required, keys: rateAlerts, budgetAlerts, weeklyDigest [bools])
+    //      - registeredLimits: map (optional, keys: tfsaRoom, rrspRoom, respRoom [strings])
+    //
+    // 4. Collection: investments
+    //    Document ID: auto-generated
+    //    Fields:
+    //      - userId: string (required, immutable, must equal request.auth.uid)
+    //      - createdAt: string (optional, immutable, 0..40 chars)
+    //      - name: string (required, 1..150 chars)
+    //      - type: string (required, enum: tfsa | rrsp | non_registered | resp | corp | rental | stocks | bonds | gics | savings)
+    //      - value: string (required, 1..30 chars)
+    //      - return_rate: string (required, 0..30 chars)
+    //      - ytd_return: string (required, 0..30 chars)
+    //      - provider: string (required, 0..100 chars)
+    //      - risk_level: string (required, enum: low | medium | high)
+    //      - last_updated: string (required, 0..40 chars)
+    //      - holdings: list (optional, max 200 items)
+    //      - cash_balance: string (optional, 0..30 chars)
+    //
+    // 5. Collection: income_sources
+    //    Document ID: auto-generated
+    //    Fields:
+    //      - userId: string (required, immutable, must equal request.auth.uid)
+    //      - createdAt: string (optional, immutable, 0..40 chars)
+    //      - source_type: string (required, 1..50 chars)
+    //      - source_name: string (required, 1..150 chars)
+    //      - amount: string (required, 1..30 chars)
+    //      - frequency: string (required, 1..30 chars)
+    //      - earner: string (optional, 0..100 chars)
+    //      - taxType: string (optional, enum: after_tax | pre_tax)
+    //      - taxRate: string (optional, 0..20 chars)
+    //
+    // 6. Collection: credit_cards
+    //    Document ID: auto-generated
+    //    Fields:
+    //      - userId: string (required, immutable, must equal request.auth.uid)
+    //      - createdAt: string (optional, immutable, 0..40 chars)
+    //      - card_name: string (required, 1..150 chars)
+    //      - balance: string (required, 1..30 chars)
+    //      - apr: string (required, 1..20 chars)
+    //      - credit_limit: string (required, 1..30 chars)
+    //
+    // 7. Collection: debts
+    //    Document ID: auto-generated
+    //    Fields:
+    //      - userId: string (required, immutable, must equal request.auth.uid)
+    //      - createdAt: string (optional, immutable, 0..40 chars)
+    //      - name: string (required, 1..150 chars)
+    //      - balance: string (required, 1..30 chars)
+    //      - interest_rate: string (required, 1..20 chars)
+    //      - minimum_payment: string (required, 1..30 chars)
+    //      - loan_type: string (optional, enum: car | loc | heloc | student | personal | other)
+    //      - credit_limit: string (optional, 0..30 chars)
+    //
+    // 8. Collection: mortgages
+    //    Document ID: auto-generated
+    //    Fields:
+    //      - userId: string (required, immutable, must equal request.auth.uid)
+    //      - createdAt: string (optional, immutable, 0..40 chars)
+    //      - name: string (required, 1..150 chars)
+    //      - address: string (required, 0..250 chars)
+    //      - propertyValue: string (required, 1..30 chars)
+    //      - currentBalance: string (required, 1..30 chars)
+    //      - interestRate: string (required, 1..20 chars)
+    //      - monthlyPayment: string (required, 1..30 chars)
+    //      - originalAmount: string (required, 1..30 chars)
+    //      - startDate: string (required, 0..40 chars)
+    //      - termMonths: string (required, 1..10 chars)
+    //      - loanType: string (required, enum: fixed | variable | heloc)
+    //      - renewalDate: string (required, 0..40 chars)
+    //      - paymentFrequency: string (required, enum: monthly | biweekly | accelerated)
+    //      - propertyTaxAnnual: string (optional, 0..30 chars)
+    //      - homeInsuranceMonthly: string (optional, 0..30 chars)
+    //      - hoaMonthly: string (optional, 0..30 chars)
+    //      - balanceAsOfDate: string (optional, 0..40 chars)
+    //      - primeSpread: string (optional, 0..20 chars)
+    //      - variablePaymentType: string (optional, enum: adjustable | static)
+    //      - propertyUse: string (optional, enum: primary | rental)
+    //
+    // 9. Collection: transactions
+    //    Document ID: auto-generated
+    //    Fields:
+    //      - userId: string (required, immutable, must equal request.auth.uid)
+    //      - createdAt: string (optional, immutable, 0..40 chars)
+    //      - date: string (required, 1..40 chars)
+    //      - description: string (required, 1..300 chars)
+    //      - amount: string (required, 1..30 chars)
+    //      - category: string (required, 1..100 chars)
+    //
+    // 10. Collection: recurring_bills
+    //     Document ID: auto-generated
+    //     Fields:
+    //       - userId: string (required, immutable, must equal request.auth.uid)
+    //       - createdAt: string (optional, immutable, 0..40 chars)
+    //       - name: string (required, 1..150 chars)
+    //       - category: string (required, 1..100 chars)
+    //       - amount: string (required, 1..30 chars)
+    //       - frequency: string (required, enum: weekly | biweekly | monthly | quarterly | yearly)
+    //       - essential: bool (required)
+    //       - dueDay: string (optional, 0..10 chars)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocUserOwned() {
+      return isAuthenticated() && resource.data.userId == request.auth.uid;
+    }
+
+    function userIdUnchanged() {
+      return request.resource.data.userId is string &&
+             request.resource.data.userId == request.auth.uid;
+    }
+
+    function userIdNotModified() {
+      return request.resource.data.userId is string &&
+             request.resource.data.userId == resource.data.userId;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function validStringLength(data, field, minLen, maxLen) {
+      return data[field] is string &&
+             data[field].size() >= minLen &&
+             data[field].size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+             (data[field] is string &&
+              data[field].size() >= minLen &&
+              data[field].size() <= maxLen);
+    }
+
+    function isValidList(listVal, maxSize) {
+      return listVal is list && listVal.size() <= maxSize;
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidBudgetDoc(data) {
+      return hasOnlyAllowedFields(['limits']) &&
+             hasRequiredFields(['limits']) &&
+             isValidList(data.limits, 200);
+    }
+
+    function isValidGoalsDoc(data) {
+      return hasOnlyAllowedFields(['items']) &&
+             hasRequiredFields(['items']) &&
+             isValidList(data.items, 100);
+    }
+
+    function isValidNotificationsMap(notif) {
+      return notif is map &&
+             notif.keys().hasOnly(['rateAlerts', 'budgetAlerts', 'weeklyDigest']) &&
+             notif.keys().hasAll(['rateAlerts', 'budgetAlerts', 'weeklyDigest']) &&
+             notif.rateAlerts is bool &&
+             notif.budgetAlerts is bool &&
+             notif.weeklyDigest is bool;
+    }
+
+    function isValidRegisteredLimits(limits) {
+      return limits is map &&
+             limits.keys().hasOnly(['tfsaRoom', 'rrspRoom', 'respRoom']) &&
+             isValidOptionalString(limits, 'tfsaRoom', 0, 30) &&
+             isValidOptionalString(limits, 'rrspRoom', 0, 30) &&
+             isValidOptionalString(limits, 'respRoom', 0, 30);
+    }
+
+    function isValidUserPreferences(data) {
+      return hasOnlyAllowedFields([
+               'fullName', 'householdName', 'currency', 'effectiveTaxRate',
+               'useNetIncome', 'darkMode', 'notifications', 'registeredLimits'
+             ]) &&
+             hasRequiredFields([
+               'fullName', 'householdName', 'currency', 'effectiveTaxRate',
+               'useNetIncome', 'darkMode', 'notifications'
+             ]) &&
+             validStringLength(data, 'fullName', 0, 100) &&
+             validStringLength(data, 'householdName', 0, 100) &&
+             data.currency in ['CAD', 'USD', 'EUR', 'GBP'] &&
+             data.effectiveTaxRate is number &&
+             data.effectiveTaxRate >= 0 &&
+             data.effectiveTaxRate <= 100 &&
+             data.useNetIncome is bool &&
+             data.darkMode is bool &&
+             isValidNotificationsMap(data.notifications) &&
+             (!('registeredLimits' in data) || isValidRegisteredLimits(data.registeredLimits));
+    }
+
+    function isValidInvestment(data) {
+      return hasOnlyAllowedFields([
+               'userId', 'createdAt', 'name', 'type', 'value', 'return_rate',
+               'ytd_return', 'provider', 'risk_level', 'last_updated',
+               'holdings', 'cash_balance'
+             ]) &&
+             hasRequiredFields([
+               'userId', 'name', 'type', 'value', 'return_rate',
+               'ytd_return', 'provider', 'risk_level', 'last_updated'
+             ]) &&
+             validStringLength(data, 'userId', 1, 128) &&
+             isValidOptionalString(data, 'createdAt', 0, 40) &&
+             validStringLength(data, 'name', 1, 150) &&
+             data.type in ['tfsa', 'rrsp', 'non_registered', 'resp', 'corp', 'rental', 'stocks', 'bonds', 'gics', 'savings'] &&
+             validStringLength(data, 'value', 1, 30) &&
+             validStringLength(data, 'return_rate', 0, 30) &&
+             validStringLength(data, 'ytd_return', 0, 30) &&
+             validStringLength(data, 'provider', 0, 100) &&
+             data.risk_level in ['low', 'medium', 'high'] &&
+             validStringLength(data, 'last_updated', 0, 40) &&
+             (!('holdings' in data) || isValidList(data.holdings, 200)) &&
+             isValidOptionalString(data, 'cash_balance', 0, 30);
+    }
+
+    function isValidIncomeSource(data) {
+      return hasOnlyAllowedFields([
+               'userId', 'createdAt', 'source_type', 'source_name',
+               'amount', 'frequency', 'earner', 'taxType', 'taxRate'
+             ]) &&
+             hasRequiredFields([
+               'userId', 'source_type', 'source_name', 'amount', 'frequency'
+             ]) &&
+             validStringLength(data, 'userId', 1, 128) &&
+             isValidOptionalString(data, 'createdAt', 0, 40) &&
+             validStringLength(data, 'source_type', 1, 50) &&
+             validStringLength(data, 'source_name', 1, 150) &&
+             validStringLength(data, 'amount', 1, 30) &&
+             validStringLength(data, 'frequency', 1, 30) &&
+             isValidOptionalString(data, 'earner', 0, 100) &&
+             (!('taxType' in data) || data.taxType in ['after_tax', 'pre_tax']) &&
+             isValidOptionalString(data, 'taxRate', 0, 20);
+    }
+
+    function isValidCreditCard(data) {
+      return hasOnlyAllowedFields([
+               'userId', 'createdAt', 'card_name', 'balance', 'apr', 'credit_limit'
+             ]) &&
+             hasRequiredFields([
+               'userId', 'card_name', 'balance', 'apr', 'credit_limit'
+             ]) &&
+             validStringLength(data, 'userId', 1, 128) &&
+             isValidOptionalString(data, 'createdAt', 0, 40) &&
+             validStringLength(data, 'card_name', 1, 150) &&
+             validStringLength(data, 'balance', 1, 30) &&
+             validStringLength(data, 'apr', 1, 20) &&
+             validStringLength(data, 'credit_limit', 1, 30);
+    }
+
+    function isValidDebt(data) {
+      return hasOnlyAllowedFields([
+               'userId', 'createdAt', 'name', 'balance', 'interest_rate',
+               'minimum_payment', 'loan_type', 'credit_limit'
+             ]) &&
+             hasRequiredFields([
+               'userId', 'name', 'balance', 'interest_rate', 'minimum_payment'
+             ]) &&
+             validStringLength(data, 'userId', 1, 128) &&
+             isValidOptionalString(data, 'createdAt', 0, 40) &&
+             validStringLength(data, 'name', 1, 150) &&
+             validStringLength(data, 'balance', 1, 30) &&
+             validStringLength(data, 'interest_rate', 1, 20) &&
+             validStringLength(data, 'minimum_payment', 1, 30) &&
+             (!('loan_type' in data) || data.loan_type in ['car', 'loc', 'heloc', 'student', 'personal', 'other']) &&
+             isValidOptionalString(data, 'credit_limit', 0, 30);
+    }
+
+    function isValidMortgage(data) {
+      return hasOnlyAllowedFields([
+               'userId', 'createdAt', 'name', 'address', 'propertyValue',
+               'currentBalance', 'interestRate', 'monthlyPayment',
+               'propertyTaxAnnual', 'homeInsuranceMonthly', 'hoaMonthly',
+               'originalAmount', 'startDate', 'termMonths', 'loanType',
+               'renewalDate', 'paymentFrequency', 'balanceAsOfDate',
+               'primeSpread', 'variablePaymentType', 'propertyUse'
+             ]) &&
+             hasRequiredFields([
+               'userId', 'name', 'address', 'propertyValue', 'currentBalance',
+               'interestRate', 'monthlyPayment', 'originalAmount', 'startDate',
+               'termMonths', 'loanType', 'renewalDate', 'paymentFrequency'
+             ]) &&
+             validStringLength(data, 'userId', 1, 128) &&
+             isValidOptionalString(data, 'createdAt', 0, 40) &&
+             validStringLength(data, 'name', 1, 150) &&
+             validStringLength(data, 'address', 0, 250) &&
+             validStringLength(data, 'propertyValue', 1, 30) &&
+             validStringLength(data, 'currentBalance', 1, 30) &&
+             validStringLength(data, 'interestRate', 1, 20) &&
+             validStringLength(data, 'monthlyPayment', 1, 30) &&
+             isValidOptionalString(data, 'propertyTaxAnnual', 0, 30) &&
+             isValidOptionalString(data, 'homeInsuranceMonthly', 0, 30) &&
+             isValidOptionalString(data, 'hoaMonthly', 0, 30) &&
+             validStringLength(data, 'originalAmount', 1, 30) &&
+             validStringLength(data, 'startDate', 0, 40) &&
+             validStringLength(data, 'termMonths', 1, 10) &&
+             data.loanType in ['fixed', 'variable', 'heloc'] &&
+             validStringLength(data, 'renewalDate', 0, 40) &&
+             data.paymentFrequency in ['monthly', 'biweekly', 'accelerated'] &&
+             isValidOptionalString(data, 'balanceAsOfDate', 0, 40) &&
+             isValidOptionalString(data, 'primeSpread', 0, 20) &&
+             (!('variablePaymentType' in data) || data.variablePaymentType in ['adjustable', 'static']) &&
+             (!('propertyUse' in data) || data.propertyUse in ['primary', 'rental']);
+    }
+
+    function isValidTransaction(data) {
+      return hasOnlyAllowedFields([
+               'userId', 'createdAt', 'date', 'description', 'amount', 'category'
+             ]) &&
+             hasRequiredFields([
+               'userId', 'date', 'description', 'amount', 'category'
+             ]) &&
+             validStringLength(data, 'userId', 1, 128) &&
+             isValidOptionalString(data, 'createdAt', 0, 40) &&
+             validStringLength(data, 'date', 1, 40) &&
+             validStringLength(data, 'description', 1, 300) &&
+             validStringLength(data, 'amount', 1, 30) &&
+             validStringLength(data, 'category', 1, 100);
+    }
+
+    function isValidRecurringBill(data) {
+      return hasOnlyAllowedFields([
+               'userId', 'createdAt', 'name', 'category', 'amount',
+               'frequency', 'essential', 'dueDay'
+             ]) &&
+             hasRequiredFields([
+               'userId', 'name', 'category', 'amount', 'frequency', 'essential'
+             ]) &&
+             validStringLength(data, 'userId', 1, 128) &&
+             isValidOptionalString(data, 'createdAt', 0, 40) &&
+             validStringLength(data, 'name', 1, 150) &&
+             validStringLength(data, 'category', 1, 100) &&
+             validStringLength(data, 'amount', 1, 30) &&
+             data.frequency in ['weekly', 'biweekly', 'monthly', 'quarterly', 'yearly'] &&
+             data.essential is bool &&
+             isValidOptionalString(data, 'dueDay', 0, 10);
+    }
+
+    // ===============================================================
+    // Per-User Singleton Documents (keyed by {userId})
+    // ===============================================================
+
+    match /budgets/{userId} {
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidBudgetDoc(request.resource.data);
+    }
+
+    match /goals/{userId} {
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidGoalsDoc(request.resource.data);
+    }
+
+    match /user_preferences/{userId} {
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidUserPreferences(request.resource.data);
+    }
+
+    // ===============================================================
+    // User-Owned Collections (queried with where('userId', '==', uid))
+    // ===============================================================
+
+    match /investments/{docId} {
+      allow read, delete: if isDocUserOwned();
+      allow create: if isAuthenticated() &&
+                       userIdUnchanged() &&
+                       isValidInvestment(request.resource.data);
+      allow update: if isDocUserOwned() &&
+                       userIdNotModified() &&
+                       areImmutableFieldsUnchanged(['userId', 'createdAt']) &&
+                       isValidInvestment(request.resource.data);
+    }
+
+    match /income_sources/{docId} {
+      allow read, delete: if isDocUserOwned();
+      allow create: if isAuthenticated() &&
+                       userIdUnchanged() &&
+                       isValidIncomeSource(request.resource.data);
+      allow update: if isDocUserOwned() &&
+                       userIdNotModified() &&
+                       areImmutableFieldsUnchanged(['userId', 'createdAt']) &&
+                       isValidIncomeSource(request.resource.data);
+    }
+
+    match /credit_cards/{docId} {
+      allow read, delete: if isDocUserOwned();
+      allow create: if isAuthenticated() &&
+                       userIdUnchanged() &&
+                       isValidCreditCard(request.resource.data);
+      allow update: if isDocUserOwned() &&
+                       userIdNotModified() &&
+                       areImmutableFieldsUnchanged(['userId', 'createdAt']) &&
+                       isValidCreditCard(request.resource.data);
+    }
+
+    match /debts/{docId} {
+      allow read, delete: if isDocUserOwned();
+      allow create: if isAuthenticated() &&
+                       userIdUnchanged() &&
+                       isValidDebt(request.resource.data);
+      allow update: if isDocUserOwned() &&
+                       userIdNotModified() &&
+                       areImmutableFieldsUnchanged(['userId', 'createdAt']) &&
+                       isValidDebt(request.resource.data);
+    }
+
+    match /mortgages/{docId} {
+      allow read, delete: if isDocUserOwned();
+      allow create: if isAuthenticated() &&
+                       userIdUnchanged() &&
+                       isValidMortgage(request.resource.data);
+      allow update: if isDocUserOwned() &&
+                       userIdNotModified() &&
+                       areImmutableFieldsUnchanged(['userId', 'createdAt']) &&
+                       isValidMortgage(request.resource.data);
+    }
+
+    match /transactions/{docId} {
+      allow read, delete: if isDocUserOwned();
+      allow create: if isAuthenticated() &&
+                       userIdUnchanged() &&
+                       isValidTransaction(request.resource.data);
+      allow update: if isDocUserOwned() &&
+                       userIdNotModified() &&
+                       areImmutableFieldsUnchanged(['userId', 'createdAt']) &&
+                       isValidTransaction(request.resource.data);
+    }
+
+    match /recurring_bills/{docId} {
+      allow read, delete: if isDocUserOwned();
+      allow create: if isAuthenticated() &&
+                       userIdUnchanged() &&
+                       isValidRecurringBill(request.resource.data);
+      allow update: if isDocUserOwned() &&
+                       userIdNotModified() &&
+                       areImmutableFieldsUnchanged(['userId', 'createdAt']) &&
+                       isValidRecurringBill(request.resource.data);
+    }
+
+    // ===============================================================
+    // Default Deny
+    // ===============================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

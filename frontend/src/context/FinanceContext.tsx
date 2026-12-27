@@ -332,15 +332,23 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const firestore = db;
     const unsubscribes: (() => void)[] = [];
 
+    const handleSnapshotError = (label: string) => (err: unknown) => {
+      console.warn(`[Firestore] Listener warning on "${label}":`, err);
+    };
+
     const subscribeCol = <T,>(colName: string, setter: React.Dispatch<React.SetStateAction<T[]>>, sortByDate = false) => {
       const q = query(collection(firestore, colName), where('userId', '==', user.uid));
-      const unsub = onSnapshot(q, (snapshot) => {
-        const docs = snapshot.docs.map((d) => ({ id: d.id, ...d.data() })) as any[];
-        if (sortByDate) {
-          docs.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-        }
-        setter(docs as T[]);
-      });
+      const unsub = onSnapshot(
+        q,
+        (snapshot) => {
+          const docs = snapshot.docs.map((d) => ({ id: d.id, ...d.data() })) as any[];
+          if (sortByDate) {
+            docs.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+          }
+          setter(docs as T[]);
+        },
+        handleSnapshotError(colName)
+      );
       unsubscribes.push(unsub);
     };
 
@@ -352,38 +360,50 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     subscribeCol<TransactionItem>('transactions', setTransactions, true);
     subscribeCol<RecurringBillItem>('recurring_bills', setRecurringBills);
 
-    const unsubBudgets = onSnapshot(doc(firestore, 'budgets', user.uid), (docSnap) => {
-      if (docSnap.exists() && docSnap.data().limits) {
-        setBudgets(docSnap.data().limits);
-      } else {
-        setBudgets(SAMPLE_BUDGETS);
-      }
-    });
+    const unsubBudgets = onSnapshot(
+      doc(firestore, 'budgets', user.uid),
+      (docSnap) => {
+        if (docSnap.exists() && docSnap.data().limits) {
+          setBudgets(docSnap.data().limits);
+        } else {
+          setBudgets(SAMPLE_BUDGETS);
+        }
+      },
+      handleSnapshotError('budgets')
+    );
     unsubscribes.push(unsubBudgets);
 
-    const unsubGoals = onSnapshot(doc(firestore, 'goals', user.uid), (docSnap) => {
-      if (docSnap.exists() && docSnap.data().items) {
-        setGoals(docSnap.data().items);
-      } else {
-        setGoals(DEFAULT_GOALS);
-      }
-    });
+    const unsubGoals = onSnapshot(
+      doc(firestore, 'goals', user.uid),
+      (docSnap) => {
+        if (docSnap.exists() && docSnap.data().items) {
+          setGoals(docSnap.data().items);
+        } else {
+          setGoals(DEFAULT_GOALS);
+        }
+      },
+      handleSnapshotError('goals')
+    );
     unsubscribes.push(unsubGoals);
 
-    const unsubPrefs = onSnapshot(doc(firestore, 'user_preferences', user.uid), (docSnap) => {
-      if (docSnap.exists()) {
-        const remote = docSnap.data() as Partial<UserPreferences>;
-        setPreferences((prev) => ({
-          ...DEFAULT_PREFS,
-          ...prev,
-          ...remote,
-          notifications: {
-            ...DEFAULT_PREFS.notifications,
-            ...(remote?.notifications || prev.notifications),
-          },
-        }));
-      }
-    });
+    const unsubPrefs = onSnapshot(
+      doc(firestore, 'user_preferences', user.uid),
+      (docSnap) => {
+        if (docSnap.exists()) {
+          const remote = docSnap.data() as Partial<UserPreferences>;
+          setPreferences((prev) => ({
+            ...DEFAULT_PREFS,
+            ...prev,
+            ...remote,
+            notifications: {
+              ...DEFAULT_PREFS.notifications,
+              ...(remote?.notifications || prev.notifications),
+            },
+          }));
+        }
+      },
+      handleSnapshotError('user_preferences')
+    );
     unsubscribes.push(unsubPrefs);
 
     setLoading(false);
