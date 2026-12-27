@@ -12,6 +12,11 @@ import {
 } from './financeMath.ts';
 import { getFallbackBocRates } from './bocRates.ts';
 import { computeAccountValueWithHoldings } from './yahooFinance.ts';
+import {
+  parseHoldingsImportText,
+  parseMultipleHoldingsTexts,
+  normalizeImportedSymbol,
+} from './stockImportParser.ts';
 
 // 1. Canadian fixed semi-annual compounding vs variable monthly compounding
 const fixedMonthly = getEffectiveMonthlyRate(5.24, 'fixed');
@@ -248,4 +253,51 @@ const mixedAccountVal = computeAccountValueWithHoldings(
 );
 assert.equal(mixedAccountVal, 1400 + 2760 + 240, 'CAD + FX-converted USD holdings + cash must equal 4400');
 
-console.log('ALL FINANCE MATH TESTS PASSED (14/14)');
+// 15. Brokerage CSV import with preamble, quoted thousands, Exchange=.TO normalization, and Total Book Cost division
+const brokerageCsv = [
+  'Account Summary: TFSA - 99281722',
+  'As of Date: 2026-12-27',
+  '',
+  'Security Description,Symbol,Exchange,Open Quantity,Book Cost,Currency',
+  '"Vanguard S&P 500 Index ETF",VFV,TSX,"1,200","$156,000.00",CAD',
+  '"Apple Inc.",NASDAQ:AAPL,NASDAQ,20,"$3,600.00",USD',
+  '"Berkshire Hathaway Class B",BRK.B,NYSE,5,"$2,250.00",USD',
+  '"Cash Balance",CASH,TSX,0,0,CAD',
+].join('\n');
+const parsedBrokerage = parseHoldingsImportText(brokerageCsv);
+assert.equal(parsedBrokerage.rows.length, 3);
+assert.equal(parsedBrokerage.rows[0].symbol, 'VFV.TO');
+assert.equal(parsedBrokerage.rows[0].shares, 1200);
+assert.equal(parsedBrokerage.rows[0].avgCost, 130, 'Total Book Cost $156,000 / 1,200 shares = $130/share');
+assert.equal(parsedBrokerage.rows[1].symbol, 'AAPL');
+assert.equal(parsedBrokerage.rows[1].avgCost, 180);
+assert.equal(parsedBrokerage.rows[2].symbol, 'BRK-B');
+
+// 16. Headerless pasted lines + duplicate tax-lot weighted average cost merging
+const pastedLots = [
+  'AAPL, 10, 180.00',
+  'AAPL, 30, 200.00',
+  'XEQT.TO 150 32.50',
+].join('\n');
+const parsedLots = parseHoldingsImportText(pastedLots);
+assert.equal(parsedLots.rows.length, 2);
+const aaplMerged = parsedLots.rows.find((r) => r.symbol === 'AAPL')!;
+assert.equal(aaplMerged.shares, 40);
+assert.equal(aaplMerged.avgCost, 195, '(10*180 + 30*200)/40 = 195');
+
+// 17. Multi-file import with completely different brokerage column schemas
+const multiParsed = parseMultipleHoldingsTexts([
+  'Ticker,Shares,Avg Cost\nMSFT,12,410.50',
+  'Quantity,Security Name,Symbol,Average Price\n85,"Shopify Inc",SHOP.CA,112.00',
+]);
+assert.equal(multiParsed.rows.length, 2);
+assert.equal(multiParsed.rows[0].symbol, 'MSFT');
+assert.equal(multiParsed.rows[1].symbol, 'SHOP.TO');
+assert.equal(multiParsed.rows[1].shares, 85);
+
+// 18. Symbol normalizer edge cases
+assert.equal(normalizeImportedSymbol('TSXV:HIVE'), 'HIVE.V');
+assert.equal(normalizeImportedSymbol('VFV', undefined, true, 'CAD'), 'VFV.TO');
+assert.equal(normalizeImportedSymbol('AAPL', 'NASDAQ', true, 'USD'), 'AAPL');
+
+console.log('ALL FINANCE MATH & STOCK IMPORT TESTS PASSED (18/18)');

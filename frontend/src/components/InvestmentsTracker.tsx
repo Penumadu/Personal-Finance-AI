@@ -33,6 +33,10 @@ import {
   Layers,
   X,
   AlertTriangle,
+  Upload,
+  Download,
+  FileSpreadsheet,
+  CheckCircle2,
 } from 'lucide-react';
 import Card from './ui/Card';
 import { PageHeader, SegmentedTabs } from './ui/PageHeader';
@@ -40,6 +44,13 @@ import { Modal } from './ui/Modal';
 import { ChartTooltip } from './ui/ChartTooltip';
 import { useFinance, InvestmentItem, StockHolding } from '../context/FinanceContext';
 import { formatMoney } from '../lib/financeMath';
+import {
+  parseHoldingsImportText,
+  parseMultipleHoldingsTexts,
+  serializeRowsToCsv,
+  ParsedStockImportRow,
+  SAMPLE_HOLDINGS_CSV,
+} from '../lib/stockImportParser';
 import {
   fetchYahooQuotes,
   searchYahooTickers,
@@ -100,6 +111,30 @@ const InvestmentsTracker: React.FC = () => {
   const [editingRoomKey, setEditingRoomKey] = useState<'tfsa' | 'rrsp' | 'resp' | null>(null);
   const [roomDraft, setRoomDraft] = useState('');
   const autoSyncedRef = useRef(false);
+
+  // Bulk Stock Import Modal State
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [importTargetAccountId, setImportTargetAccountId] = useState<string>('');
+  const [importNewAccount, setImportNewAccount] = useState<{
+    name: string;
+    type: Investment['type'];
+    provider: string;
+  }>({
+    name: '',
+    type: 'tfsa',
+    provider: 'Self-Directed',
+  });
+  const [importMode, setImportMode] = useState<'merge_update' | 'add_lots' | 'replace'>('merge_update');
+  const [importAssumeTsx, setImportAssumeTsx] = useState(false);
+  const [importRawText, setImportRawText] = useState('');
+  const [importFileNames, setImportFileNames] = useState<string[]>([]);
+  const [importRows, setImportRows] = useState<ParsedStockImportRow[]>([]);
+  const [importWarnings, setImportWarnings] = useState<string[]>([]);
+  const [importSkippedCount, setImportSkippedCount] = useState(0);
+  const [importingStocks, setImportingStocks] = useState(false);
+  const [importSuccessMsg, setImportSuccessMsg] = useState<string | null>(null);
+  const [isDraggingImport, setIsDraggingImport] = useState(false);
+  const importFileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     const q = stockForm.symbol.trim();
@@ -540,6 +575,255 @@ const InvestmentsTracker: React.FC = () => {
     });
   };
 
+  // Bulk Stock Holdings Import (CSV / TSV / JSON / Pasted Rows)
+  const applyImportRawText = useCallback((text: string, assumeTsx: boolean) => {
+    setImportRawText(text);
+    const parsed = parseHoldingsImportText(text, { assumeTsxForCad: assumeTsx });
+    setImportRows(parsed.rows);
+    setImportWarnings(parsed.warnings);
+    setImportSkippedCount(parsed.skippedCount);
+  }, []);
+
+  const openImportModal = (preferredAccountId?: string) => {
+    const defaultTarget =
+      preferredAccountId && investments.some((i) => i.id === preferredAccountId)
+        ? preferredAccountId
+        : managingAccountId && investments.some((i) => i.id === managingAccountId)
+        ? managingAccountId
+        : investments[0]?.id || '__NEW__';
+    setImportTargetAccountId(defaultTarget);
+    setImportNewAccount({
+      name: investments.length === 0 ? 'Self-Directed TFSA' : '',
+      type: 'tfsa',
+      provider: 'Wealthsimple',
+    });
+    setImportMode('merge_update');
+    setImportAssumeTsx(false);
+    setImportRawText('');
+    setImportFileNames([]);
+    setImportRows([]);
+    setImportWarnings([]);
+    setImportSkippedCount(0);
+    setSyncError(null);
+    setShowImportModal(true);
+  };
+
+  const handleImportFilesSelected = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    const files = Array.from(fileList);
+    try {
+      const texts = await Promise.all(files.map((f) => f.text()));
+      const segments = [importRawText.trim(), ...texts.map((t) => t.trim())].filter(Boolean);
+      setImportFileNames((prev) => Array.from(new Set([...prev, ...files.map((f) => f.name)])));
+      if (segments.length === 1) {
+        applyImportRawText(segments[0], importAssumeTsx);
+      } else {
+        const parsed = parseMultipleHoldingsTexts(segments, {
+          assumeTsxForCad: importAssumeTsx,
+        });
+        setImportRows(parsed.rows);
+        setImportWarnings(parsed.warnings);
+        setImportSkippedCount(parsed.skippedCount);
+        setImportRawText(serializeRowsToCsv(parsed.rows));
+      }
+    } catch {
+      setImportWarnings(['Could not read one or more selected files.']);
+    }
+    if (importFileInputRef.current) {
+      importFileInputRef.current.value = '';
+    }
+  };
+
+  const handleDownloadSampleCsv = () => {
+    const blob = new Blob([SAMPLE_HOLDINGS_CSV], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'sample_stocks_import.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleUpdatePreviewRow = (
+    idx: number,
+    patch: Partial<ParsedStockImportRow>
+  ) => {
+    setImportRows((prev) =>
+      prev.map((row, i) => (i === idx ? { ...row, ...patch } : row))
+    );
+  };
+
+  const handleRemovePreviewRow = (idx: number) => {
+    setImportRows((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleConfirmStockImport = async () => {
+    const validRows = importRows
+      .map((r) => ({
+        ...r,
+        symbol: r.symbol.trim().toUpperCase(),
+        shares: Number(r.shares),
+      }))
+      .filter((r) => r.symbol.length > 0 && Number.isFinite(r.shares) && r.shares > 0);
+
+    if (validRows.length === 0) return;
+
+    const creatingNew = importTargetAccountId === '__NEW__' || investments.length === 0;
+    const targetAccount = creatingNew
+      ? null
+      : investments.find((i) => i.id === importTargetAccountId) || null;
+
+    if (!creatingNew && !targetAccount) return;
+
+    setImportingStocks(true);
+    setSyncError(null);
+    setImportSuccessMsg(null);
+
+    const uniqueSymbols = Array.from(new Set(validRows.map((r) => r.symbol)));
+    let quotesMap: Record<string, any> = {};
+    let fxMap: Record<string, number> = { [currency]: 1 };
+    let quoteErrors: Record<string, string> = {};
+    let fetchedIso = new Date().toISOString();
+
+    try {
+      const res = await fetchYahooQuotes(uniqueSymbols, currency);
+      quotesMap = res.quotes || {};
+      fxMap = res.fxRatesToTarget || { [currency]: 1 };
+      quoteErrors = res.errors || {};
+      fetchedIso = res.fetchedAt || fetchedIso;
+      markStocksSyncedToday(fetchedIso);
+      setLastSyncTs(fetchedIso);
+    } catch {
+      // Offline fallback: save holdings with imported cost basis / CSV prices
+      setSyncError('Market quote service unreachable during import — saved with imported cost/prices.');
+    }
+
+    const existingHoldings = targetAccount?.holdings || [];
+    const existingBySymbol = new Map<string, StockHolding>(
+      existingHoldings.map((h) => [h.symbol.trim().toUpperCase(), h])
+    );
+
+    const incomingBySymbol = new Map<string, StockHolding>();
+    for (const row of validRows) {
+      const q = quotesMap[row.symbol];
+      const prev = existingBySymbol.get(row.symbol);
+      const quoteCcy = (
+        q?.currency ||
+        row.currency ||
+        prev?.currency ||
+        (row.symbol.endsWith('.TO') || row.symbol.endsWith('.V') || row.symbol.endsWith('.NE')
+          ? 'CAD'
+          : currency)
+      ).toUpperCase();
+      const fx =
+        fxMap[quoteCcy] ??
+        (quoteCcy === currency.toUpperCase() ? 1 : prev?.fxToPortfolio ?? 1);
+
+      let finalShares = row.shares;
+      let finalAvgCost = row.avgCost ?? prev?.avgCost;
+
+      if (importMode === 'add_lots' && prev) {
+        finalShares = Number((prev.shares + row.shares).toFixed(6));
+        if (prev.avgCost !== undefined && row.avgCost !== undefined && finalShares > 0) {
+          finalAvgCost = Number(
+            ((prev.shares * prev.avgCost + row.shares * row.avgCost) / finalShares).toFixed(4)
+          );
+        }
+      }
+
+      const resolvedPrice =
+        q?.price ?? row.fallbackPrice ?? prev?.lastPrice ?? finalAvgCost;
+
+      incomingBySymbol.set(row.symbol, {
+        id:
+          prev && importMode !== 'replace'
+            ? prev.id
+            : `stk-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        symbol: q?.symbol || row.symbol,
+        name: q?.name || row.name || prev?.name || row.symbol,
+        shares: finalShares,
+        avgCost: finalAvgCost,
+        lastPrice: resolvedPrice,
+        previousClose: q?.previousClose ?? prev?.previousClose ?? resolvedPrice,
+        dayChangePercent: q?.dayChangePercent ?? prev?.dayChangePercent ?? 0,
+        currency: quoteCcy,
+        fxToPortfolio: fx,
+        lastSyncedAt: q ? fetchedIso : prev?.lastSyncedAt,
+      });
+    }
+
+    let nextHoldings: StockHolding[];
+    if (importMode === 'replace' || !targetAccount) {
+      nextHoldings = Array.from(incomingBySymbol.values());
+    } else {
+      const updatedExisting = existingHoldings.map((h) => {
+        const match = incomingBySymbol.get(h.symbol.trim().toUpperCase());
+        return match || h;
+      });
+      const existingSymSet = new Set(
+        existingHoldings.map((h) => h.symbol.trim().toUpperCase())
+      );
+      const brandNew = Array.from(incomingBySymbol.values()).filter(
+        (h) => !existingSymSet.has(h.symbol.trim().toUpperCase())
+      );
+      nextHoldings = [...updatedExisting, ...brandNew];
+    }
+
+    const todayStr = new Date().toISOString().split('T')[0];
+
+    try {
+      if (creatingNew) {
+        const acctName = importNewAccount.name.trim() || 'Imported Stock Portfolio';
+        const nextVal = computeAccountValueWithHoldings(nextHoldings, '0', currency);
+        await addInvestment({
+          name: acctName,
+          type: importNewAccount.type || 'tfsa',
+          value: String(nextVal),
+          return_rate: '7',
+          ytd_return: '0',
+          provider: importNewAccount.provider.trim() || 'Self-Directed',
+          risk_level: 'medium',
+          last_updated: todayStr,
+          holdings: nextHoldings,
+          cash_balance: '0',
+        });
+        setImportSuccessMsg(
+          `Imported ${validRows.length} stock${validRows.length === 1 ? '' : 's'} into new account "${acctName}".`
+        );
+      } else if (targetAccount) {
+        const cashBal =
+          managingAccountId === targetAccount.id
+            ? cashBalanceDraft || targetAccount.cash_balance || '0'
+            : targetAccount.cash_balance || '0';
+        const nextVal = computeAccountValueWithHoldings(nextHoldings, cashBal, currency);
+        const { id: _id, ...rest } = targetAccount;
+        await updateInvestment(targetAccount.id, {
+          ...rest,
+          holdings: nextHoldings,
+          cash_balance: cashBal,
+          value: String(nextVal),
+          last_updated: todayStr,
+        });
+        setImportSuccessMsg(
+          `Imported ${validRows.length} stock${validRows.length === 1 ? '' : 's'} into "${targetAccount.name}".`
+        );
+      }
+
+      const unresolved = Object.keys(quoteErrors);
+      if (unresolved.length > 0) {
+        setSyncError(
+          `Imported all rows, but live quotes were unavailable for: ${unresolved.join(', ')} (valued at cost basis).`
+        );
+      }
+      setShowImportModal(false);
+    } catch (err) {
+      console.error('Error importing stock holdings:', err);
+      setSyncError('Failed to save imported holdings. Please try again.');
+    } finally {
+      setImportingStocks(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -562,6 +846,14 @@ const InvestmentsTracker: React.FC = () => {
             )}
             <button
               type="button"
+              onClick={() => openImportModal()}
+              className="w-full sm:w-auto px-3.5 py-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-indigo-600 dark:text-indigo-400 text-xs sm:text-sm rounded-xl font-semibold hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition-colors flex items-center justify-center gap-2"
+            >
+              <Upload className="w-4 h-4" />
+              <span>Import Stocks</span>
+            </button>
+            <button
+              type="button"
               onClick={openAddModal}
               className="w-full sm:w-auto px-4 py-2.5 bg-emerald-600 text-white text-sm rounded-xl font-semibold hover:bg-emerald-700 transition-colors shadow-sm flex items-center justify-center gap-2"
             >
@@ -571,6 +863,23 @@ const InvestmentsTracker: React.FC = () => {
           </>
         }
       />
+
+      {importSuccessMsg && (
+        <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-200 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{importSuccessMsg}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setImportSuccessMsg(null)}
+            className="p-1 text-emerald-600 dark:text-emerald-300 hover:opacity-75"
+            aria-label="Dismiss notification"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {syncError && (
         <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200 flex items-center gap-2">
@@ -713,6 +1022,15 @@ const InvestmentsTracker: React.FC = () => {
                         >
                           <Layers className="w-3 h-3" />
                           Stocks
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openImportModal(inv.id)}
+                          className="p-1.5 text-slate-400 hover:text-indigo-600 rounded-lg"
+                          title={`Import stocks CSV into ${inv.name}`}
+                          aria-label={`Import stocks into ${inv.name}`}
+                        >
+                          <Upload className="w-3.5 h-3.5" />
                         </button>
                         <button
                           type="button"
@@ -929,6 +1247,13 @@ const InvestmentsTracker: React.FC = () => {
             subtitle="Daily quotes automatically recalculate each account's value and your total net worth"
             headerAction={
               <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => openImportModal()}
+                  className="px-3 py-1.5 text-xs font-semibold rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 inline-flex items-center gap-1.5"
+                >
+                  <Upload className="w-3.5 h-3.5" /> Import CSV
+                </button>
                 {investments.length > 0 && (
                   <button
                     type="button"
@@ -1064,15 +1389,24 @@ const InvestmentsTracker: React.FC = () => {
                   <span className="font-mono font-semibold">XEQT.TO</span>, or{' '}
                   <span className="font-mono font-semibold">AAPL</span> inside any TFSA, RRSP, or Non-Registered account to sync daily Yahoo Finance prices automatically.
                 </p>
-                {investments.length > 0 && (
+                <div className="flex flex-wrap items-center justify-center gap-2">
                   <button
                     type="button"
-                    onClick={() => openManageStocks(investments[0])}
-                    className="px-4 py-2 bg-indigo-600 text-white text-xs font-semibold rounded-xl hover:bg-indigo-700"
+                    onClick={() => openImportModal()}
+                    className="px-4 py-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-indigo-600 dark:text-indigo-400 text-xs font-semibold rounded-xl hover:bg-indigo-50 dark:hover:bg-indigo-950/40 inline-flex items-center gap-1.5"
                   >
-                    + Add Stocks to {investments[0].name}
+                    <Upload className="w-3.5 h-3.5" /> Import Stocks (CSV / Paste)
                   </button>
-                )}
+                  {investments.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => openManageStocks(investments[0])}
+                      className="px-4 py-2 bg-indigo-600 text-white text-xs font-semibold rounded-xl hover:bg-indigo-700"
+                    >
+                      + Add Stocks to {investments[0].name}
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </Card>
@@ -1556,7 +1890,7 @@ const InvestmentsTracker: React.FC = () => {
           <div className="space-y-5">
             {/* Switch Account quickly */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-[#F4F6F9] dark:bg-slate-800/60">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">Account:</span>
                 <select
                   value={managingAccount.id}
@@ -1572,6 +1906,14 @@ const InvestmentsTracker: React.FC = () => {
                     </option>
                   ))}
                 </select>
+                <button
+                  type="button"
+                  onClick={() => openImportModal(managingAccount.id)}
+                  className="px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 inline-flex items-center gap-1.5"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  Import CSV / Bulk
+                </button>
               </div>
               <div className="text-xs tabular-nums text-slate-600 dark:text-slate-300">
                 Stocks:{' '}
@@ -1811,6 +2153,353 @@ const InvestmentsTracker: React.FC = () => {
             </div>
           </div>
         )}
+      </Modal>
+
+      {/* Bulk Stock Holdings Import Modal (CSV / TSV / JSON / Copy-Paste) */}
+      <Modal
+        isOpen={showImportModal}
+        onClose={() => {
+          if (!importingStocks) setShowImportModal(false);
+        }}
+        title="Import Stocks to Account"
+        subtitle="Upload a brokerage CSV (Wealthsimple, Questrade, RBC, TD, IBKR) or paste ticker rows — live prices & FX sync automatically"
+        maxWidth="2xl"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setShowImportModal(false)}
+              disabled={importingStocks}
+              className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleConfirmStockImport()}
+              disabled={importingStocks || importRows.length === 0}
+              className="px-5 py-2 bg-indigo-600 text-white text-sm font-semibold rounded-xl hover:bg-indigo-700 disabled:opacity-50 inline-flex items-center gap-2"
+            >
+              {importingStocks ? (
+                <>
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                  <span>Importing & Syncing Quotes...</span>
+                </>
+              ) : (
+                <>
+                  <Upload className="w-4 h-4" />
+                  <span>
+                    Import {importRows.length > 0 ? `${importRows.length} ` : ''}Stock
+                    {importRows.length === 1 ? '' : 's'}
+                  </span>
+                </>
+              )}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          {/* 1. Target Account & Import Mode */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-[#F4F6F9] dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-800">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                Target Investment Account
+              </label>
+              <select
+                value={importTargetAccountId}
+                onChange={(e) => setImportTargetAccountId(e.target.value)}
+                className="w-full px-3 py-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+              >
+                {investments.map((i) => (
+                  <option key={i.id} value={i.id}>
+                    {i.name} ({getTypeName(i.type)} · {i.holdings?.length || 0} stocks)
+                  </option>
+                ))}
+                <option value="__NEW__">+ Create New Account for Import...</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                If Ticker Already Exists
+              </label>
+              <select
+                value={importMode}
+                onChange={(e) => setImportMode(e.target.value as any)}
+                disabled={importTargetAccountId === '__NEW__'}
+                className="w-full px-3 py-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 disabled:opacity-60"
+              >
+                <option value="merge_update">Update & Merge (update matching, keep others)</option>
+                <option value="add_lots">Add Shares (combine shares & weighted cost)</option>
+                <option value="replace">Replace All Holdings in Account</option>
+              </select>
+            </div>
+
+            {(importTargetAccountId === '__NEW__' || investments.length === 0) && (
+              <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-200/80 dark:border-slate-700/80">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    New Account Name *
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g., Wealthsimple TFSA"
+                    value={importNewAccount.name}
+                    onChange={(e) =>
+                      setImportNewAccount({ ...importNewAccount, name: e.target.value })
+                    }
+                    className="w-full px-2.5 py-1.5 text-xs border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 rounded-lg outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Account Type
+                  </label>
+                  <select
+                    value={importNewAccount.type}
+                    onChange={(e) =>
+                      setImportNewAccount({
+                        ...importNewAccount,
+                        type: e.target.value as Investment['type'],
+                      })
+                    }
+                    className="w-full px-2.5 py-1.5 text-xs border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 rounded-lg outline-none"
+                  >
+                    <option value="tfsa">TFSA</option>
+                    <option value="rrsp">RRSP</option>
+                    <option value="resp">RESP</option>
+                    <option value="non_registered">Non-Registered</option>
+                    <option value="corp">Corporate</option>
+                    <option value="stocks">Stocks</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Brokerage / Provider
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g., Questrade"
+                    value={importNewAccount.provider}
+                    onChange={(e) =>
+                      setImportNewAccount({ ...importNewAccount, provider: e.target.value })
+                    }
+                    className="w-full px-2.5 py-1.5 text-xs border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 rounded-lg outline-none"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 2. Drag & Drop File Upload Zone */}
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDraggingImport(true);
+            }}
+            onDragLeave={() => setIsDraggingImport(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsDraggingImport(false);
+              void handleImportFilesSelected(e.dataTransfer.files);
+            }}
+            className={`p-4 rounded-2xl border-2 border-dashed transition-colors text-center ${
+              isDraggingImport
+                ? 'border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/30'
+                : 'border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-900/40'
+            }`}
+          >
+            <input
+              ref={importFileInputRef}
+              type="file"
+              multiple
+              accept=".csv,.tsv,.txt,.json"
+              className="hidden"
+              onChange={(e) => void handleImportFilesSelected(e.target.files)}
+            />
+            <FileSpreadsheet className="w-7 h-7 text-indigo-500 mx-auto mb-1.5" />
+            <p className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+              Drag & drop your holdings CSV / TSV / JSON file here
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+              Auto-detects columns like <span className="font-mono">Symbol / Ticker</span>,{' '}
+              <span className="font-mono">Shares / Quantity</span>,{' '}
+              <span className="font-mono">Avg Cost / Book Cost</span>, and{' '}
+              <span className="font-mono">Exchange</span>
+            </p>
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => importFileInputRef.current?.click()}
+                className="px-3.5 py-1.5 bg-indigo-600 text-white text-xs font-semibold rounded-lg hover:bg-indigo-700 inline-flex items-center gap-1.5"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                Choose File(s)
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadSampleCsv}
+                className="px-3 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 inline-flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Sample CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => applyImportRawText(SAMPLE_HOLDINGS_CSV, importAssumeTsx)}
+                className="px-3 py-1.5 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+              >
+                Try Sample Data
+              </button>
+            </div>
+            {importFileNames.length > 0 && (
+              <p className="mt-2 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                Loaded: {importFileNames.join(', ')}
+              </p>
+            )}
+          </div>
+
+          {/* 3. Or Paste Spreadsheet / Text Rows + TSX Toggle */}
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                Or Paste Rows (Excel / Google Sheets / CSV / &ldquo;SYMBOL, SHARES, AVG_COST&rdquo;)
+              </label>
+              <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={importAssumeTsx}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    setImportAssumeTsx(next);
+                    if (importRawText.trim()) {
+                      applyImportRawText(importRawText, next);
+                    }
+                  }}
+                  className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                />
+                <span>Append .TO (TSX) to unsuffixed CAD tickers</span>
+              </label>
+            </div>
+            <textarea
+              rows={4}
+              value={importRawText}
+              onChange={(e) => applyImportRawText(e.target.value, importAssumeTsx)}
+              placeholder={`Symbol,Shares,Avg Cost\nVFV.TO,120,132.45\nXEQT.TO,250,31.80\nAAPL,25,185.00`}
+              className="w-full px-3 py-2 text-xs font-mono border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 rounded-xl outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          {/* Warnings */}
+          {importWarnings.length > 0 && (
+            <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-800 dark:text-amber-200 space-y-0.5">
+              {importWarnings.map((w, idx) => (
+                <p key={idx}>{w}</p>
+              ))}
+            </div>
+          )}
+
+          {/* 4. Editable Preview Table */}
+          {importRows.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                  Preview ({importRows.length} stock{importRows.length === 1 ? '' : 's'} ready
+                  {importSkippedCount > 0 ? ` · ${importSkippedCount} non-stock row(s) skipped` : ''})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImportRawText('');
+                    setImportFileNames([]);
+                    setImportRows([]);
+                    setImportWarnings([]);
+                    setImportSkippedCount(0);
+                  }}
+                  className="text-[11px] font-semibold text-slate-500 hover:text-red-600"
+                >
+                  Clear All
+                </button>
+              </div>
+              <div className="max-h-56 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="bg-slate-50 dark:bg-slate-800/80 sticky top-0">
+                    <tr className="text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-700">
+                      <th className="py-2 px-2.5 font-semibold">Ticker</th>
+                      <th className="py-2 px-2.5 font-semibold">Shares</th>
+                      <th className="py-2 px-2.5 font-semibold">Avg Cost / Sh</th>
+                      <th className="py-2 px-2.5 font-semibold">Name / Market</th>
+                      <th className="py-2 px-2 text-right font-semibold"></th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800 tabular-nums">
+                    {importRows.map((row, idx) => (
+                      <tr key={`${row.symbol}-${idx}`} className="bg-white dark:bg-slate-900">
+                        <td className="py-1.5 px-2.5">
+                          <input
+                            type="text"
+                            value={row.symbol}
+                            onChange={(e) =>
+                              handleUpdatePreviewRow(idx, {
+                                symbol: e.target.value.toUpperCase(),
+                              })
+                            }
+                            className="w-24 px-2 py-1 text-xs font-mono font-bold border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 rounded"
+                          />
+                        </td>
+                        <td className="py-1.5 px-2.5">
+                          <input
+                            type="number"
+                            min={0}
+                            step="any"
+                            value={row.shares}
+                            onChange={(e) =>
+                              handleUpdatePreviewRow(idx, {
+                                shares: parseFloat(e.target.value) || 0,
+                              })
+                            }
+                            className="w-20 px-2 py-1 text-xs border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 rounded"
+                          />
+                        </td>
+                        <td className="py-1.5 px-2.5">
+                          <input
+                            type="number"
+                            min={0}
+                            step="any"
+                            placeholder="Optional"
+                            value={row.avgCost ?? ''}
+                            onChange={(e) =>
+                              handleUpdatePreviewRow(idx, {
+                                avgCost:
+                                  e.target.value === ''
+                                    ? undefined
+                                    : parseFloat(e.target.value) || 0,
+                              })
+                            }
+                            className="w-24 px-2 py-1 text-xs border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 rounded"
+                          />
+                        </td>
+                        <td className="py-1.5 px-2.5 text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[160px]">
+                          {row.name || row.exchange || row.currency || 'Auto-fetch live quote'}
+                        </td>
+                        <td className="py-1.5 px-2 text-right">
+                          <button
+                            type="button"
+                            onClick={() => handleRemovePreviewRow(idx)}
+                            className="p-1 text-slate-400 hover:text-red-500 rounded"
+                            aria-label={`Remove ${row.symbol}`}
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
       </Modal>
     </div>
   );
