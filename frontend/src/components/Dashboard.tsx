@@ -29,12 +29,14 @@ import {
   PiggyBank,
   Repeat,
   Wallet,
+  GripVertical,
 } from 'lucide-react';
 import { Modal } from './ui/Modal';
 import { ChartTooltip } from './ui/ChartTooltip';
 import { useAuth } from '../context/AuthContext';
 import { useFinance } from '../context/FinanceContext';
 import { useConfirm } from '../context/ConfirmContext';
+import { useCardOrder } from '../lib/useCardOrder';
 import {
   calculateFamilyCashFlow,
   getMortgageSnapshotAsOf,
@@ -115,6 +117,17 @@ const NoteSparkleIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-
   </svg>
 );
 
+const DEFAULT_DASHBOARD_WIDGETS = [
+  'wealth-trend',
+  'funnel',
+  'kpi-strip',
+  'goals',
+  'channels',
+  'priority-brief',
+] as const;
+
+type DashboardWidgetId = (typeof DEFAULT_DASHBOARD_WIDGETS)[number];
+
 const extractFirstName = (raw?: string | null): string | null => {
   if (!raw) return null;
   const cleaned = raw.trim();
@@ -177,6 +190,26 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
   const snapshotHeading = firstName
     ? `${firstName}${firstName.toLowerCase().endsWith('s') ? "'" : "'s"} Financial Snapshot`
     : 'Your Financial Snapshot';
+
+  const defaultWidgetList = useMemo<DashboardWidgetId[]>(
+    () => [...DEFAULT_DASHBOARD_WIDGETS],
+    []
+  );
+  const {
+    orderedItems: orderedWidgets,
+    isCustomOrder: isLayoutCustom,
+    resetOrder: resetDashboardLayout,
+    getDragProps: getWidgetDragProps,
+    getDragClassName: getWidgetDragClassName,
+  } = useCardOrder('dashboard_widgets', defaultWidgetList, (id) => id, user?.uid);
+
+  const widgetOrderIndex = useMemo(() => {
+    const map: Record<string, number> = {};
+    orderedWidgets.forEach((id, idx) => {
+      map[id] = idx;
+    });
+    return map;
+  }, [orderedWidgets]);
 
   // Interactive Bento Widget States
   const [selectedMonthKey, setSelectedMonthKey] = useState<string>(currentMonthKey);
@@ -1295,18 +1328,36 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
             <FileText className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Family Report</span>
           </button>
+          {isLayoutCustom && (
+            <button
+              type="button"
+              onClick={resetDashboardLayout}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-2xl bg-white dark:bg-[#131722] border border-white/90 dark:border-slate-800 text-slate-600 dark:text-slate-300 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] hover:bg-slate-50 dark:hover:bg-slate-800/80 transition-colors"
+              title="Reset dashboard box order to default"
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+              <span>Reset Layout</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {/* BENTO ROW 1: Stepped Wealth Trend (4 cols) + Hatched Vermilion Funnel Breakdown (8 cols) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      {/* UNIFIED DRAG-AND-DROP BENTO GRID (Drag any box to organize) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         {/* CARD 1: Stepped Staircase Chart ("Traffic Trend" motif from Dribbble shot) */}
-        <section className="saas-card p-6 lg:col-span-4 flex flex-col justify-between">
+        <section
+          {...getWidgetDragProps('wealth-trend')}
+          style={{ order: widgetOrderIndex['wealth-trend'] ?? 0 }}
+          className={`saas-card p-6 lg:col-span-4 flex flex-col justify-between cursor-grab active:cursor-grabbing ${getWidgetDragClassName('wealth-trend')}`}
+        >
           <div>
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-[17px] font-heading font-semibold text-[#111827] dark:text-white tracking-[-0.015em]">
-                Wealth Trajectory
-              </h3>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <GripVertical className="w-4 h-4 text-slate-300 dark:text-slate-600 shrink-0" aria-hidden="true" />
+                <h3 className="text-[17px] font-heading font-semibold text-[#111827] dark:text-white tracking-[-0.015em] truncate">
+                  Wealth Trajectory
+                </h3>
+              </div>
               <div className="flex items-center gap-1.5 text-slate-400">
                 <button
                   type="button"
@@ -1450,10 +1501,15 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
         </section>
 
         {/* CARD 2: 4-Stage Hatched Coral-Vermilion Funnel ("Funnel Conversion Breakdown" centerpiece) */}
-        <section className="saas-card p-6 lg:col-span-8 flex flex-col justify-between">
+        <section
+          {...getWidgetDragProps('funnel')}
+          style={{ order: widgetOrderIndex['funnel'] ?? 1 }}
+          className={`saas-card p-6 lg:col-span-8 flex flex-col justify-between cursor-grab active:cursor-grabbing ${getWidgetDragClassName('funnel')}`}
+        >
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <GripVertical className="w-4 h-4 text-slate-300 dark:text-slate-600 shrink-0" aria-hidden="true" />
                 <h3 className="text-[17px] font-heading font-semibold text-[#111827] dark:text-white tracking-[-0.015em]">
                   {funnelMode === 'cashflow'
                     ? 'Cash-Flow Conversion Breakdown'
@@ -1572,17 +1628,21 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
             ))}
           </div>
         </section>
-      </div>
 
-      {/* BENTO ROW 2: Goal & Solvency Folder Tracking (5 cols) + Right 2-Tier Stack (7 cols) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         {/* CARD 3: "Goal & Solvency Tracking" (3 Layered Folder-Tab Cards + Blue Dot Sliders) */}
-        <section className="saas-card p-6 lg:col-span-5 flex flex-col justify-between">
+        <section
+          {...getWidgetDragProps('goals')}
+          style={{ order: widgetOrderIndex['goals'] ?? 3 }}
+          className={`saas-card p-6 lg:col-span-4 flex flex-col justify-between cursor-grab active:cursor-grabbing ${getWidgetDragClassName('goals')}`}
+        >
           <div>
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-[17px] font-heading font-semibold text-[#111827] dark:text-white tracking-[-0.015em]">
-                Goal &amp; Solvency Tracking
-              </h3>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <GripVertical className="w-4 h-4 text-slate-300 dark:text-slate-600 shrink-0" aria-hidden="true" />
+                <h3 className="text-[17px] font-heading font-semibold text-[#111827] dark:text-white tracking-[-0.015em] truncate">
+                  Goal &amp; Solvency Tracking
+                </h3>
+              </div>
               <div className="flex items-center gap-1 text-slate-400">
                 <button
                   type="button"
@@ -1862,11 +1922,19 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
           </div>
         </section>
 
-        {/* RIGHT 7-COL STACK: Editorial Split KPI Strip + Horizontal Striped Channel Chart + CFO Action Brief */}
-        <div className="lg:col-span-7 space-y-5">
-          {/* CARD 4: Editorial Split Multi-Metric KPI Card ("Conversions 9,842 | Avg. Cost $13.05" motif) */}
-          <section className="saas-card p-6">
-            <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-100 dark:divide-slate-800/90 gap-5 sm:gap-0">
+        {/* CARD 4: Editorial Split Multi-Metric KPI Card ("Conversions 9,842 | Avg. Cost $13.05" motif) */}
+        <section
+          {...getWidgetDragProps('kpi-strip')}
+          style={{ order: widgetOrderIndex['kpi-strip'] ?? 2 }}
+          className={`saas-card p-6 lg:col-span-12 relative cursor-grab active:cursor-grabbing ${getWidgetDragClassName('kpi-strip')}`}
+        >
+          <span
+            className="absolute top-3 right-3 text-slate-300 dark:text-slate-600 pointer-events-none"
+            aria-hidden="true"
+          >
+            <GripVertical className="w-4 h-4" />
+          </span>
+          <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-100 dark:divide-slate-800/90 gap-5 sm:gap-0">
               {/* Cell 1: Net Worth */}
               <button
                 type="button"
@@ -1950,19 +2018,24 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
             </div>
           </section>
 
-          {/* LOWER RIGHT SPLIT: "Spend / Allocation by Channel" Striped Purple Bar Card + CFO Brief & 30d Due */}
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-stretch">
-            {/* CARD 5: Signature Striped-Purple Horizontal Channel Chart ("Spend by Channel" motif) */}
-            <section className="saas-card p-6 md:col-span-7 flex flex-col">
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-[17px] font-heading font-semibold text-[#111827] dark:text-white tracking-[-0.015em]">
-                    {channelMode === 'outflows'
-                      ? 'Allocation by Channel'
-                      : channelMode === 'assets'
-                      ? 'Assets by Class'
-                      : 'Interest by Liability'}
-                  </h3>
+        {/* CARD 5: Signature Striped-Purple Horizontal Channel Chart ("Spend by Channel" motif) */}
+        <section
+          {...getWidgetDragProps('channels')}
+          style={{ order: widgetOrderIndex['channels'] ?? 4 }}
+          className={`saas-card p-6 lg:col-span-4 flex flex-col cursor-grab active:cursor-grabbing ${getWidgetDragClassName('channels')}`}
+        >
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <GripVertical className="w-4 h-4 text-slate-300 dark:text-slate-600 shrink-0" aria-hidden="true" />
+                <h3 className="text-[17px] font-heading font-semibold text-[#111827] dark:text-white tracking-[-0.015em] truncate">
+                  {channelMode === 'outflows'
+                    ? 'Allocation by Channel'
+                    : channelMode === 'assets'
+                    ? 'Assets by Class'
+                    : 'Interest by Liability'}
+                </h3>
+              </div>
                   <div className="flex items-center gap-1 text-slate-400">
                     <button
                       type="button"
@@ -2139,14 +2212,21 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
               </div>
             </section>
 
-            {/* CARD 6: CFO Advisory & 30-Day Commitments Card */}
-            <section className="saas-card p-5 sm:p-6 md:col-span-5 flex flex-col gap-4">
-              {/* Top: Priority Action */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-[15px] sm:text-[16px] font-heading font-semibold text-[#111827] dark:text-white tracking-[-0.015em] whitespace-nowrap">
-                    CFO Priority Brief
-                  </h3>
+        {/* CARD 6: CFO Advisory & 30-Day Commitments Card */}
+        <section
+          {...getWidgetDragProps('priority-brief')}
+          style={{ order: widgetOrderIndex['priority-brief'] ?? 5 }}
+          className={`saas-card p-5 sm:p-6 lg:col-span-4 flex flex-col gap-4 cursor-grab active:cursor-grabbing ${getWidgetDragClassName('priority-brief')}`}
+        >
+          {/* Top: Priority Action */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <GripVertical className="w-4 h-4 text-slate-300 dark:text-slate-600 shrink-0" aria-hidden="true" />
+                <h3 className="text-[15px] sm:text-[16px] font-heading font-semibold text-[#111827] dark:text-white tracking-[-0.015em] whitespace-nowrap truncate">
+                  CFO Priority Brief
+                </h3>
+              </div>
                   <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#F4F5F8] dark:bg-slate-800 text-slate-600 dark:text-slate-300 tabular-nums whitespace-nowrap shrink-0">
                     -{formatMoney(totalMonthlyInterestBurn, currency)}/mo int
                   </span>
@@ -2252,8 +2332,6 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
                 </div>
               </div>
             </section>
-          </div>
-        </div>
       </div>
 
       {/* Quick Log Expense Modal */}

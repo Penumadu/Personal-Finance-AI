@@ -24,6 +24,8 @@ import {
   ArrowRightLeft,
   Gift,
   CheckCircle2,
+  GripVertical,
+  RotateCcw,
 } from 'lucide-react';
 import Card from './ui/Card';
 import { PageHeader, SegmentedTabs } from './ui/PageHeader';
@@ -33,8 +35,10 @@ import {
   BentoKpiStrip,
   BentoChannelBarsCard,
 } from './ui/BentoPrimitives';
+import { useAuth } from '../context/AuthContext';
 import { useFinance, DebtItem, CreditCardItem } from '../context/FinanceContext';
 import { useConfirm } from '../context/ConfirmContext';
+import { useCardOrder } from '../lib/useCardOrder';
 import { calculateFamilyCashFlow, formatMoney } from '../lib/financeMath';
 
 type Debt = DebtItem;
@@ -212,6 +216,7 @@ function simulateDecliningInterest(
 }
 
 const DebtPayoffPlanner: React.FC<DebtPayoffPlannerProps> = ({ initialTab = 'payoff' }) => {
+  const { user } = useAuth();
   const confirm = useConfirm();
   const {
     debts,
@@ -233,6 +238,20 @@ const DebtPayoffPlanner: React.FC<DebtPayoffPlannerProps> = ({ initialTab = 'pay
   } = useFinance();
 
   const currency = preferences.currency;
+  const {
+    orderedItems: orderedDebts,
+    isCustomOrder: isDebtOrderCustom,
+    resetOrder: resetDebtOrder,
+    getDragProps: getDebtDragProps,
+    getDragClassName: getDebtDragClassName,
+  } = useCardOrder('debts', debts, (d) => d.id, user?.uid);
+  const {
+    orderedItems: orderedCards,
+    isCustomOrder: isCardOrderCustom,
+    resetOrder: resetCardOrder,
+    getDragProps: getCardDragProps,
+    getDragClassName: getCardDragClassName,
+  } = useCardOrder('credit_cards', creditCards, (c) => c.id, user?.uid);
   const [activeTab, setActiveTab] = useState<DebtHubTab>(initialTab);
   const [includeCreditCards, setIncludeCreditCards] = useState(true);
   const [monthlyBudget, setMonthlyBudget] = useState('1400');
@@ -687,9 +706,19 @@ const DebtPayoffPlanner: React.FC<DebtPayoffPlannerProps> = ({ initialTab = 'pay
 
             <Card
               title="All Other Loans, Lines of Credit & HELOCs"
-              subtitle="Track car loans, HELOCs, personal LOCs, student loans, and installment debts in your household totals"
+              subtitle="Drag boxes to organize · Track car loans, HELOCs, personal LOCs, student loans, and installment debts"
               headerAction={
                 <div className="flex flex-wrap items-center gap-1.5">
+                  {isDebtOrderCustom && (
+                    <button
+                      type="button"
+                      onClick={resetDebtOrder}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+                    >
+                      <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                      Reset Order
+                    </button>
+                  )}
                   {(['car', 'heloc', 'loc', 'student', 'personal'] as LoanCategory[]).map((t) => (
                     <button
                       key={t}
@@ -704,7 +733,7 @@ const DebtPayoffPlanner: React.FC<DebtPayoffPlannerProps> = ({ initialTab = 'pay
               }
             >
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {debts.map((debt) => {
+                {orderedDebts.map((debt) => {
                   const cat = inferLoanType(debt);
                   const meta = LOAN_TYPE_META[cat];
                   const bal = parseFloat(debt.balance) || 0;
@@ -716,10 +745,20 @@ const DebtPayoffPlanner: React.FC<DebtPayoffPlannerProps> = ({ initialTab = 'pay
                   return (
                     <div
                       key={debt.id}
-                      className="p-4 rounded-2xl bg-[#F4F6F9]/80 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800 space-y-3"
+                      {...getDebtDragProps(debt.id)}
+                      className={`p-4 rounded-2xl bg-[#F4F6F9]/80 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800 space-y-3 group ${
+                        debts.length > 1 ? 'cursor-grab active:cursor-grabbing' : ''
+                      } ${getDebtDragClassName(debt.id)}`}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex items-start gap-2">
+                          {debts.length > 1 && (
+                            <GripVertical
+                              className="w-4 h-4 text-slate-300 dark:text-slate-600 group-hover:text-slate-400 shrink-0 mt-0.5 cursor-grab"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
                             <p className="font-bold text-sm text-slate-900 dark:text-white truncate">
                               {debt.name}
@@ -731,6 +770,7 @@ const DebtPayoffPlanner: React.FC<DebtPayoffPlannerProps> = ({ initialTab = 'pay
                           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
                             {apr.toFixed(2)}% APR · Min {formatMoney(minPmt, currency)}/mo
                           </p>
+                          </div>
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
                           <button
@@ -786,29 +826,51 @@ const DebtPayoffPlanner: React.FC<DebtPayoffPlannerProps> = ({ initialTab = 'pay
 
             <Card
               title={`Credit Cards (${creditCards.length})`}
-              subtitle="Edit or delete tracked credit cards — totals sync automatically with Payoff Simulator and Dashboard"
+              subtitle="Drag boxes to organize · Edit or delete tracked credit cards — totals sync automatically"
               headerAction={
-                <button
-                  type="button"
-                  onClick={openAddCard}
-                  className="px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors inline-flex items-center gap-1.5"
-                >
-                  <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Add Credit Card
-                </button>
+                <div className="flex items-center gap-1.5">
+                  {isCardOrderCustom && (
+                    <button
+                      type="button"
+                      onClick={resetCardOrder}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+                    >
+                      <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                      Reset Order
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={openAddCard}
+                    className="px-3 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors inline-flex items-center gap-1.5"
+                  >
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Add Credit Card
+                  </button>
+                </div>
               }
             >
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {creditCards.map((card) => {
+                {orderedCards.map((card) => {
                   const limit = Math.max(0, parseFloat(card.credit_limit) || 0);
                   const bal = Math.max(0, parseFloat(card.balance) || 0);
                   const util = limit > 0 ? (bal / limit) * 100 : 0;
                   return (
                     <div
                       key={card.id}
-                      className="p-4 rounded-2xl bg-[#F4F6F9]/80 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800 space-y-2.5"
+                      {...getCardDragProps(card.id)}
+                      className={`p-4 rounded-2xl bg-[#F4F6F9]/80 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800 space-y-2.5 group ${
+                        creditCards.length > 1 ? 'cursor-grab active:cursor-grabbing' : ''
+                      } ${getCardDragClassName(card.id)}`}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex items-start gap-2">
+                          {creditCards.length > 1 && (
+                            <GripVertical
+                              className="w-4 h-4 text-slate-300 dark:text-slate-600 group-hover:text-slate-400 shrink-0 mt-0.5 cursor-grab"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <div className="min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
                             <p className="font-bold text-sm text-slate-900 dark:text-white truncate">
                               {card.card_name}
@@ -820,6 +882,7 @@ const DebtPayoffPlanner: React.FC<DebtPayoffPlannerProps> = ({ initialTab = 'pay
                           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
                             {card.apr}% APR · Limit {formatMoney(limit, currency)} ({util.toFixed(0)}% used)
                           </p>
+                          </div>
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
                           <button

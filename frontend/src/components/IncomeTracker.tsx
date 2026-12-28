@@ -12,7 +12,7 @@ import {
   Cell,
   Legend,
 } from 'recharts';
-import { DollarSign, Plus, Trash2, Pencil, Percent, Users, Briefcase } from 'lucide-react';
+import { DollarSign, Plus, Trash2, Pencil, Percent, Users, Briefcase, GripVertical, RotateCcw } from 'lucide-react';
 import Card from './ui/Card';
 import { PageHeader } from './ui/PageHeader';
 import {
@@ -22,8 +22,10 @@ import {
 } from './ui/BentoPrimitives';
 import { Modal } from './ui/Modal';
 import { ChartTooltip } from './ui/ChartTooltip';
+import { useAuth } from '../context/AuthContext';
 import { useFinance, IncomeItem } from '../context/FinanceContext';
 import { useConfirm } from '../context/ConfirmContext';
+import { useCardOrder } from '../lib/useCardOrder';
 import {
   formatMoney,
   getIncomeItemTaxBreakdown,
@@ -43,6 +45,7 @@ const typeColors: Record<string, string> = {
 };
 
 const IncomeTracker: React.FC = () => {
+  const { user } = useAuth();
   const confirm = useConfirm();
   const {
     income: sources,
@@ -54,6 +57,14 @@ const IncomeTracker: React.FC = () => {
   } = useFinance();
   const currency = preferences.currency;
   const effectiveTaxRate = preferences.effectiveTaxRate;
+
+  const {
+    orderedItems: orderedSources,
+    isCustomOrder: isIncomeOrderCustom,
+    resetOrder: resetIncomeOrder,
+    getDragProps: getIncomeDragProps,
+    getDragClassName: getIncomeDragClassName,
+  } = useCardOrder('income_sources', sources, (s) => s.id, user?.uid);
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -476,18 +487,42 @@ const IncomeTracker: React.FC = () => {
       {/* Income Sources List */}
       <Card
         title="Your Income Sources"
-        subtitle="Click edit on any income stream to switch between After-Tax and Pre-Tax or change its tax rate"
+        subtitle="Drag boxes to organize · Click edit to switch After-Tax / Pre-Tax or change tax rate"
+        headerAction={
+          isIncomeOrderCustom ? (
+            <button
+              type="button"
+              onClick={resetIncomeOrder}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+            >
+              <RotateCcw className="w-3 h-3" aria-hidden="true" />
+              Reset Order
+            </button>
+          ) : undefined
+        }
       >
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {sources.map((source) => {
+          {orderedSources.map((source) => {
             const b = getIncomeItemTaxBreakdown(source, effectiveTaxRate, true);
             const isAfterTax = b.taxType === 'after_tax';
             return (
               <div
                 key={source.id}
-                className="p-4 bg-slate-50/80 dark:bg-slate-800/50 rounded-xl border border-slate-200/90 dark:border-slate-700/80 relative group"
+                {...getIncomeDragProps(source.id)}
+                className={`p-4 bg-slate-50/80 dark:bg-slate-800/50 rounded-xl border border-slate-200/90 dark:border-slate-700/80 relative group ${
+                  sources.length > 1 ? 'cursor-grab active:cursor-grabbing' : ''
+                } ${getIncomeDragClassName(source.id)}`}
               >
                 <div className="absolute top-3 right-3 z-10 flex items-center gap-1">
+                  {sources.length > 1 && (
+                    <span
+                      className="p-1 text-slate-300 dark:text-slate-600 group-hover:text-slate-400 dark:group-hover:text-slate-400 cursor-grab"
+                      title="Drag to reorder"
+                      aria-hidden="true"
+                    >
+                      <GripVertical className="w-3.5 h-3.5" />
+                    </span>
+                  )}
                   <button
                     type="button"
                     onClick={() => openEditModal(source)}

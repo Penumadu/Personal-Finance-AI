@@ -37,6 +37,8 @@ import {
   Download,
   FileSpreadsheet,
   CheckCircle2,
+  GripVertical,
+  RotateCcw,
 } from 'lucide-react';
 import Card from './ui/Card';
 import { PageHeader, SegmentedTabs } from './ui/PageHeader';
@@ -47,8 +49,10 @@ import {
   BentoChannelBarsCard,
   BentoDotSliderRow,
 } from './ui/BentoPrimitives';
+import { useAuth } from '../context/AuthContext';
 import { useFinance, InvestmentItem, StockHolding } from '../context/FinanceContext';
 import { useConfirm } from '../context/ConfirmContext';
+import { useCardOrder } from '../lib/useCardOrder';
 import { formatMoney, getIncomeItemTaxBreakdown } from '../lib/financeMath';
 import {
   parseHoldingsImportText,
@@ -74,6 +78,7 @@ type Investment = InvestmentItem;
 const POPULAR_TICKERS = ['VFV.TO', 'XEQT.TO', 'XIU.TO', 'SHOP.TO', 'RY.TO', 'AAPL', 'MSFT', 'NVDA'];
 
 const InvestmentsTracker: React.FC = () => {
+  const { user } = useAuth();
   const confirm = useConfirm();
   const {
     investments,
@@ -85,6 +90,14 @@ const InvestmentsTracker: React.FC = () => {
     updatePreferences,
   } = useFinance();
   const currency = preferences.currency;
+
+  const {
+    orderedItems: orderedInvestments,
+    isCustomOrder: isInvOrderCustom,
+    resetOrder: resetInvOrder,
+    getDragProps: getInvDragProps,
+    getDragClassName: getInvDragClassName,
+  } = useCardOrder('investments', investments, (i) => i.id, user?.uid);
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -1114,19 +1127,40 @@ const InvestmentsTracker: React.FC = () => {
           {/* Investment List */}
           <Card
             title="Your Investment Accounts"
-            subtitle="Click 'Stocks' on any account to add tickers synced daily with Yahoo Finance"
+            subtitle="Drag accounts to organize · Click 'Stocks' to add tickers synced daily with Yahoo Finance"
+            headerAction={
+              isInvOrderCustom ? (
+                <button
+                  type="button"
+                  onClick={resetInvOrder}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+                >
+                  <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                  Reset Order
+                </button>
+              ) : undefined
+            }
           >
             <div className="space-y-3">
-              {investments.map((inv) => {
+              {orderedInvestments.map((inv) => {
                 const Icon = getTypeIcon(inv.type);
                 const isPositive = (parseFloat(inv.ytd_return) || 0) >= 0;
                 const holdingsCount = inv.holdings?.length || 0;
                 return (
                   <div
                     key={inv.id}
-                    className="flex items-center justify-between gap-3 p-4 bg-[#F4F6F9]/80 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800 rounded-2xl hover:border-slate-300 dark:hover:border-slate-700 transition-colors group"
+                    {...getInvDragProps(inv.id)}
+                    className={`flex items-center justify-between gap-3 p-4 bg-[#F4F6F9]/80 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800 rounded-2xl hover:border-slate-300 dark:hover:border-slate-700 transition-colors group ${
+                      investments.length > 1 ? 'cursor-grab active:cursor-grabbing' : ''
+                    } ${getInvDragClassName(inv.id)}`}
                   >
                     <div className="flex items-center gap-3 min-w-0">
+                      {investments.length > 1 && (
+                        <GripVertical
+                          className="w-4 h-4 text-slate-300 dark:text-slate-600 group-hover:text-slate-400 shrink-0 cursor-grab"
+                          aria-hidden="true"
+                        />
+                      )}
                       <div
                         className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
                         style={{ backgroundColor: getTypeColor(inv.type) + '20' }}

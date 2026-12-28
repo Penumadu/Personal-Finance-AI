@@ -30,6 +30,7 @@ import {
   TrendingUp,
   KeyRound,
   AlertTriangle,
+  GripVertical,
 } from 'lucide-react';
 import Card from './ui/Card';
 import { PageHeader, SegmentedTabs } from './ui/PageHeader';
@@ -40,8 +41,10 @@ import {
   BentoFunnelCard,
   BentoChannelBarsCard,
 } from './ui/BentoPrimitives';
+import { useAuth } from '../context/AuthContext';
 import { useFinance, MortgageItem } from '../context/FinanceContext';
 import { useConfirm } from '../context/ConfirmContext';
+import { useCardOrder } from '../lib/useCardOrder';
 import {
   calculateMortgagePayment,
   getPropertyMonthlyExpenses,
@@ -57,6 +60,7 @@ import {
 type Property = MortgageItem;
 
 const MortgageAnalyzer: React.FC = () => {
+  const { user } = useAuth();
   const confirm = useConfirm();
   const {
     mortgages: properties,
@@ -76,6 +80,13 @@ const MortgageAnalyzer: React.FC = () => {
     setRatesApiKey,
   } = useFinance();
   const currency = preferences.currency;
+  const {
+    orderedItems: orderedProperties,
+    isCustomOrder: isPropOrderCustom,
+    resetOrder: resetPropOrder,
+    getDragProps: getPropDragProps,
+    getDragClassName: getPropDragClassName,
+  } = useCardOrder('mortgages', properties, (p) => p.id, user?.uid);
   const [selectedPropertyId, setSelectedPropertyId] = useState<string | null>(properties[0]?.id || null);
   const selectedProperty = useMemo(
     () => properties.find((p) => p.id === selectedPropertyId) || properties[0] || null,
@@ -1017,9 +1028,24 @@ const MortgageAnalyzer: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Properties List */}
         <div className="space-y-4 min-w-0">
-          <Card title="Your Properties" subtitle="Balances auto-deducted monthly">
+          <Card
+            title="Your Properties"
+            subtitle="Drag to organize · Balances auto-deducted monthly"
+            headerAction={
+              isPropOrderCustom ? (
+                <button
+                  type="button"
+                  onClick={resetPropOrder}
+                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+                >
+                  <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                  Reset
+                </button>
+              ) : undefined
+            }
+          >
             <div className="space-y-3">
-              {properties.map((property) => {
+              {orderedProperties.map((property) => {
                 const snap = snapshotsById[property.id];
                 const liveBal = snap ? snap.liveBalance : parseFloat(property.currentBalance) || 0;
                 const equity = snap ? snap.equityToday : (parseFloat(property.propertyValue) || 0) - liveBal;
@@ -1028,6 +1054,7 @@ const MortgageAnalyzer: React.FC = () => {
                 return (
                   <div
                     key={property.id}
+                    {...getPropDragProps(property.id)}
                     onClick={() => {
                       setSelectedPropertyId(property.id);
                       setInspectMonthIndex(null);
@@ -1037,9 +1064,18 @@ const MortgageAnalyzer: React.FC = () => {
                       selectedProperty?.id === property.id
                         ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/30 dark:border-blue-600'
                         : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/40 hover:border-slate-300 dark:hover:border-slate-600'
-                    }`}
+                    } ${getPropDragClassName(property.id)}`}
                   >
-                    <div className="absolute top-2.5 right-2.5 flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                    <div className="absolute top-2.5 right-2.5 z-10 flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                      {properties.length > 1 && (
+                        <span
+                          className="p-1 text-slate-300 dark:text-slate-600 hover:text-slate-500 cursor-grab"
+                          title="Drag to reorder"
+                          aria-hidden="true"
+                        >
+                          <GripVertical className="w-3.5 h-3.5" />
+                        </span>
+                      )}
                       <button
                         type="button"
                         onClick={(e) => openEditProperty(property, e)}

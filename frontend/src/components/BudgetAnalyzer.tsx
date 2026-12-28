@@ -22,6 +22,8 @@ import {
   Download,
   Pencil,
   Repeat,
+  GripVertical,
+  RotateCcw,
 } from 'lucide-react';
 import Card from './ui/Card';
 import { PageHeader, SegmentedTabs } from './ui/PageHeader';
@@ -35,8 +37,10 @@ import {
 } from './ui/BentoPrimitives';
 import { Modal } from './ui/Modal';
 import { ChartTooltip } from './ui/ChartTooltip';
+import { useAuth } from '../context/AuthContext';
 import { useFinance, TransactionItem, RecurringBillItem } from '../context/FinanceContext';
 import { useConfirm } from '../context/ConfirmContext';
+import { useCardOrder } from '../lib/useCardOrder';
 import {
   calculateFamilyCashFlow,
   getRecurringBillMonthlyAmount,
@@ -72,6 +76,7 @@ const FAMILY_BILL_PRESETS: Omit<RecurringBillItem, 'id'>[] = [
 ];
 
 const BudgetAnalyzer: React.FC = () => {
+  const { user } = useAuth();
   const confirm = useConfirm();
   const {
     transactions,
@@ -106,6 +111,13 @@ const BudgetAnalyzer: React.FC = () => {
   const [newBudgetLimit, setNewBudgetLimit] = useState('');
 
   const currency = preferences.currency;
+  const {
+    orderedItems: orderedBills,
+    isCustomOrder: isBillOrderCustom,
+    resetOrder: resetBillOrder,
+    getDragProps: getBillDragProps,
+    getDragClassName: getBillDragClassName,
+  } = useCardOrder('recurring_bills', recurringBills, (b) => b.id, user?.uid);
   const currentMonthKey = getYearMonthKey();
   const [selectedMonth, setSelectedMonth] = useState<string>(currentMonthKey);
   const [activeTab, setActiveTab] = useState<'overview' | 'bills' | 'transactions' | 'budgets'>('overview');
@@ -731,14 +743,26 @@ const BudgetAnalyzer: React.FC = () => {
         <div className="space-y-6">
           <Card
             title="Recurring Family Bills"
-            subtitle={`Total: ${formatMoney(cashFlow.recurringBillsMonthly, currency)}/mo (${formatMoney(cashFlow.recurringBillsMonthly * 12, currency)}/yr)`}
+            subtitle={`Drag boxes to organize · Total: ${formatMoney(cashFlow.recurringBillsMonthly, currency)}/mo (${formatMoney(cashFlow.recurringBillsMonthly * 12, currency)}/yr)`}
             headerAction={
-              <button
-                onClick={() => openAddBill()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 text-white text-xs font-semibold rounded-xl hover:bg-emerald-700 transition-colors"
-              >
-                <Plus className="w-3.5 h-3.5" /> Add Bill
-              </button>
+              <div className="flex items-center gap-2">
+                {isBillOrderCustom && (
+                  <button
+                    type="button"
+                    onClick={resetBillOrder}
+                    className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors"
+                  >
+                    <RotateCcw className="w-3 h-3" aria-hidden="true" /> Reset Order
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => openAddBill()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 text-white text-xs font-semibold rounded-xl hover:bg-emerald-700 transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Add Bill
+                </button>
+              </div>
             }
           >
             {/* Quick-Add Presets */}
@@ -756,12 +780,15 @@ const BudgetAnalyzer: React.FC = () => {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {recurringBills.map((bill) => {
+              {orderedBills.map((bill) => {
                 const monthly = getRecurringBillMonthlyAmount(bill);
                 return (
                   <div
                     key={bill.id}
-                    className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 relative group"
+                    {...getBillDragProps(bill.id)}
+                    className={`p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 relative group ${
+                      recurringBills.length > 1 ? 'cursor-grab active:cursor-grabbing' : ''
+                    } ${getBillDragClassName(bill.id)}`}
                   >
                     <div className="flex items-start justify-between gap-2 mb-2">
                       <div className="flex items-center gap-2.5">
@@ -776,6 +803,15 @@ const BudgetAnalyzer: React.FC = () => {
                         </div>
                       </div>
                       <div className="flex items-center gap-1">
+                        {recurringBills.length > 1 && (
+                          <span
+                            className="p-1 text-slate-300 dark:text-slate-600 group-hover:text-slate-400 cursor-grab"
+                            title="Drag to reorder"
+                            aria-hidden="true"
+                          >
+                            <GripVertical className="w-3.5 h-3.5" />
+                          </span>
+                        )}
                         <button type="button" onClick={() => openEditBill(bill)} className="p-1 text-slate-400 hover:text-blue-600 rounded" title="Edit bill">
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
