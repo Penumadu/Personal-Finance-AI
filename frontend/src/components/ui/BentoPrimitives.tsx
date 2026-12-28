@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowUpRight, LucideIcon } from 'lucide-react';
 import { formatMoney } from '../../lib/financeMath';
+import { InfoTooltip } from './InfoTooltip';
 
 /** Outcrowd signature chat-note + sparkle micro-icon */
 export const NoteSparkleIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
@@ -29,6 +30,7 @@ export interface BentoKpiItem {
   badge?: string;
   badgeTone?: 'up' | 'down' | 'neutral' | 'purple';
   caption?: string;
+  info?: string;
   onClick?: () => void;
 }
 
@@ -75,7 +77,17 @@ export const BentoKpiStrip: React.FC<{
           const Inner = (
             <>
               <span className="text-[13px] font-medium text-slate-500 dark:text-slate-400 flex items-center justify-between gap-2">
-                <span className="truncate">{item.label}</span>
+                <span className="inline-flex items-center gap-1.5 min-w-0">
+                  <span className="truncate">{item.label}</span>
+                  {item.info && (
+                    <InfoTooltip
+                      title={item.label}
+                      text={item.info}
+                      align={idx === 0 ? 'left' : idx === items.length - 1 ? 'right' : 'center'}
+                      side="bottom"
+                    />
+                  )}
+                </span>
                 {item.onClick && (
                   <ArrowUpRight className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 transition-opacity text-slate-400 shrink-0" />
                 )}
