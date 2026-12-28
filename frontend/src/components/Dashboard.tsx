@@ -1440,7 +1440,7 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
       </div>
 
       {/* BENTO ROW 2: Goal & Solvency Folder Tracking (5 cols) + Right 2-Tier Stack (7 cols) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         {/* CARD 3: "Goal & Solvency Tracking" (3 Layered Folder-Tab Cards + Blue Dot Sliders) */}
         <section className="saas-card p-6 lg:col-span-5 flex flex-col justify-between">
           <div>
@@ -1802,9 +1802,9 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
           </section>
 
           {/* LOWER RIGHT SPLIT: "Spend / Allocation by Channel" Striped Purple Bar Card + CFO Brief & 30d Due */}
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-stretch">
             {/* CARD 5: Signature Striped-Purple Horizontal Channel Chart ("Spend by Channel" motif) */}
-            <section className="saas-card p-6 md:col-span-7 flex flex-col justify-between">
+            <section className="saas-card p-6 md:col-span-7 flex flex-col">
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-[17px] font-heading font-semibold text-[#111827] dark:text-white tracking-[-0.015em]">
@@ -1894,8 +1894,8 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
               </div>
 
               {/* Horizontal Bars with Left Icon Tiles, Vertical Gridlines, Striped Winner & Floating Black Pill */}
-              <div className="mt-6">
-                <div className="relative space-y-5 pt-3">
+              <div className="mt-5 flex-1 flex flex-col justify-between">
+                <div className="relative space-y-4 pt-5">
                   {/* Subtle Vertical Gridlines behind bar area only */}
                   <div
                     className="absolute inset-y-0 left-[124px] sm:left-[136px] right-0 grid grid-cols-4 pointer-events-none"
@@ -1991,14 +1991,14 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
             </section>
 
             {/* CARD 6: CFO Advisory & 30-Day Commitments Card */}
-            <section className="saas-card p-6 md:col-span-5 flex flex-col justify-between gap-4">
+            <section className="saas-card p-5 sm:p-6 md:col-span-5 flex flex-col gap-4">
               {/* Top: Priority Action */}
               <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-[16px] font-heading font-semibold text-[#111827] dark:text-white tracking-[-0.015em]">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-[15px] sm:text-[16px] font-heading font-semibold text-[#111827] dark:text-white tracking-[-0.015em] whitespace-nowrap">
                     CFO Priority Brief
                   </h3>
-                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#F4F5F8] dark:bg-slate-800 text-slate-600 dark:text-slate-300 tabular-nums">
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#F4F5F8] dark:bg-slate-800 text-slate-600 dark:text-slate-300 tabular-nums whitespace-nowrap shrink-0">
                     -{formatMoney(totalMonthlyInterestBurn, currency)}/mo int
                   </span>
                 </div>
@@ -2014,7 +2014,7 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span
-                            className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-md whitespace-nowrap ${
                               act.priority === 'critical'
                                 ? 'bg-[#FEECE9] text-[#FF4A22] dark:bg-rose-950/70 dark:text-rose-300'
                                 : act.priority === 'high'
@@ -2024,7 +2024,7 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
                           >
                             {act.badge}
                           </span>
-                          <span className="text-[11px] font-bold text-[#111827] dark:text-white tabular-nums">
+                          <span className="text-[11px] font-bold text-[#111827] dark:text-white tabular-nums whitespace-nowrap shrink-0">
                             {act.impactLabel}
                           </span>
                         </div>
