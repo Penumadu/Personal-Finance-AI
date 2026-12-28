@@ -48,6 +48,7 @@ import {
   BentoDotSliderRow,
 } from './ui/BentoPrimitives';
 import { useFinance, InvestmentItem, StockHolding } from '../context/FinanceContext';
+import { useConfirm } from '../context/ConfirmContext';
 import { formatMoney, getIncomeItemTaxBreakdown } from '../lib/financeMath';
 import {
   parseHoldingsImportText,
@@ -73,6 +74,7 @@ type Investment = InvestmentItem;
 const POPULAR_TICKERS = ['VFV.TO', 'XEQT.TO', 'XIU.TO', 'SHOP.TO', 'RY.TO', 'AAPL', 'MSFT', 'NVDA'];
 
 const InvestmentsTracker: React.FC = () => {
+  const confirm = useConfirm();
   const {
     investments,
     income,
@@ -458,11 +460,18 @@ const InvestmentsTracker: React.FC = () => {
   };
 
   const deleteInvestment = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this investment?')) return;
+    const ok = await confirm({
+      title: 'Delete Investment Account',
+      message: 'Are you sure you want to delete this investment account and its linked holdings?',
+      confirmLabel: 'Delete',
+      tone: 'danger',
+    });
+    if (!ok) return;
     try {
       await removeInvestment(id);
     } catch (error) {
       console.error('Error removing investment: ', error);
+      alert('Failed to delete investment account. Please try again.');
     }
   };
 
@@ -581,19 +590,30 @@ const InvestmentsTracker: React.FC = () => {
   };
 
   const handleDeleteHolding = async (account: Investment, holdingId: string) => {
-    if (!confirm('Remove this stock holding from the account?')) return;
-    const nextHoldings = (account.holdings || []).filter((h) => h.id !== holdingId);
-    const nextVal =
-      nextHoldings.length > 0
-        ? computeAccountValueWithHoldings(nextHoldings, account.cash_balance || '0', currency)
-        : parseFloat(account.cash_balance || account.value || '0') || 0;
-    const { id: _id, ...rest } = account;
-    await updateInvestment(account.id, {
-      ...rest,
-      holdings: nextHoldings,
-      value: String(nextVal),
-      last_updated: new Date().toISOString().split('T')[0],
+    const ok = await confirm({
+      title: 'Remove Stock Holding',
+      message: 'Remove this stock holding from the account?',
+      confirmLabel: 'Remove',
+      tone: 'danger',
     });
+    if (!ok) return;
+    try {
+      const nextHoldings = (account.holdings || []).filter((h) => h.id !== holdingId);
+      const nextVal =
+        nextHoldings.length > 0
+          ? computeAccountValueWithHoldings(nextHoldings, account.cash_balance || '0', currency)
+          : parseFloat(account.cash_balance || account.value || '0') || 0;
+      const { id: _id, ...rest } = account;
+      await updateInvestment(account.id, {
+        ...rest,
+        holdings: nextHoldings,
+        value: String(nextVal),
+        last_updated: new Date().toISOString().split('T')[0],
+      });
+    } catch (error) {
+      console.error('Error removing stock holding:', error);
+      alert('Failed to remove stock holding. Please try again.');
+    }
   };
 
   const handleSaveCashBalance = async () => {

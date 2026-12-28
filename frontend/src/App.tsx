@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { FinanceProvider, useFinance } from './context/FinanceContext';
+import { ConfirmProvider, useConfirm } from './context/ConfirmContext';
 import { calculateFamilyCashFlow, formatMoney } from './lib/financeMath';
 import LoginPage from './components/auth/LoginPage';
 import MortgageAnalyzer from './components/MortgageAnalyzer';
@@ -55,6 +56,7 @@ const PAGE_LABELS: Record<Page, string> = {
 
 const AppContent: React.FC = () => {
   const { user, logout } = useAuth();
+  const confirm = useConfirm();
   const {
     income,
     mortgages,
@@ -1002,8 +1004,14 @@ const AppContent: React.FC = () => {
                     {user.isAnonymous && (
                       <button
                         type="button"
-                        onClick={() => {
-                          if (confirm('Reset all guest demo data back to sample defaults?')) {
+                        onClick={async () => {
+                          const ok = await confirm({
+                            title: 'Reset Demo Data',
+                            message: 'Reset all guest demo data back to sample defaults?',
+                            confirmLabel: 'Reset Data',
+                            tone: 'warning',
+                          });
+                          if (ok) {
                             resetGuestData();
                             setShowSettings(false);
                           }
@@ -1064,7 +1072,9 @@ const App: React.FC = () => {
   return (
     <AuthProvider>
       <FinanceProvider>
-        <AppContent />
+        <ConfirmProvider>
+          <AppContent />
+        </ConfirmProvider>
       </FinanceProvider>
     </AuthProvider>
   );

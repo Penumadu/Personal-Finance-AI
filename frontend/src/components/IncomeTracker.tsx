@@ -23,6 +23,7 @@ import {
 import { Modal } from './ui/Modal';
 import { ChartTooltip } from './ui/ChartTooltip';
 import { useFinance, IncomeItem } from '../context/FinanceContext';
+import { useConfirm } from '../context/ConfirmContext';
 import {
   formatMoney,
   getIncomeItemTaxBreakdown,
@@ -42,6 +43,7 @@ const typeColors: Record<string, string> = {
 };
 
 const IncomeTracker: React.FC = () => {
+  const confirm = useConfirm();
   const {
     income: sources,
     addIncome,
@@ -157,12 +159,19 @@ const IncomeTracker: React.FC = () => {
     }
   };
 
-  const removeSource = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this income source?')) return;
+  const removeSource = async (source: IncomeSource) => {
+    const ok = await confirm({
+      title: 'Delete Income Source',
+      message: `Are you sure you want to delete "${source.source_name || 'this income source'}"?`,
+      confirmLabel: 'Delete',
+      tone: 'danger',
+    });
+    if (!ok) return;
     try {
-      await removeIncome(id);
+      await removeIncome(source.id);
     } catch (error) {
       console.error('Error removing income source: ', error);
+      alert('Failed to delete income source. Please refresh and try again.');
     }
   };
 
@@ -478,7 +487,7 @@ const IncomeTracker: React.FC = () => {
                 key={source.id}
                 className="p-4 bg-slate-50/80 dark:bg-slate-800/50 rounded-xl border border-slate-200/90 dark:border-slate-700/80 relative group"
               >
-                <div className="absolute top-3 right-3 flex items-center gap-1">
+                <div className="absolute top-3 right-3 z-10 flex items-center gap-1">
                   <button
                     type="button"
                     onClick={() => openEditModal(source)}
@@ -490,7 +499,7 @@ const IncomeTracker: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => removeSource(source.id)}
+                    onClick={() => void removeSource(source)}
                     className="p-1.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 rounded-md transition-colors"
                     title="Delete income source"
                     aria-label={`Delete ${source.source_name}`}

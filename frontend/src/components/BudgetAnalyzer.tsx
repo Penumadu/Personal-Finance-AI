@@ -36,6 +36,7 @@ import {
 import { Modal } from './ui/Modal';
 import { ChartTooltip } from './ui/ChartTooltip';
 import { useFinance, TransactionItem, RecurringBillItem } from '../context/FinanceContext';
+import { useConfirm } from '../context/ConfirmContext';
 import {
   calculateFamilyCashFlow,
   getRecurringBillMonthlyAmount,
@@ -71,6 +72,7 @@ const FAMILY_BILL_PRESETS: Omit<RecurringBillItem, 'id'>[] = [
 ];
 
 const BudgetAnalyzer: React.FC = () => {
+  const confirm = useConfirm();
   const {
     transactions,
     recurringBills,
@@ -229,11 +231,18 @@ const BudgetAnalyzer: React.FC = () => {
   };
 
   const removeTransaction = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this transaction?')) return;
+    const ok = await confirm({
+      title: 'Delete Transaction',
+      message: 'Are you sure you want to delete this transaction?',
+      confirmLabel: 'Delete',
+      tone: 'danger',
+    });
+    if (!ok) return;
     try {
       await removeTransactionFromStore(id);
     } catch (error) {
       console.error('Error removing transaction:', error);
+      alert('Failed to delete transaction. Please try again.');
     }
   };
 
@@ -277,8 +286,19 @@ const BudgetAnalyzer: React.FC = () => {
   };
 
   const handleDeleteBill = async (id: string) => {
-    if (!confirm('Remove this recurring family bill?')) return;
-    await removeRecurringBill(id);
+    const ok = await confirm({
+      title: 'Remove Recurring Bill',
+      message: 'Are you sure you want to remove this recurring family bill?',
+      confirmLabel: 'Remove',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    try {
+      await removeRecurringBill(id);
+    } catch (error) {
+      console.error('Error removing recurring bill:', error);
+      alert('Failed to remove recurring bill. Please try again.');
+    }
   };
 
   const saveLimit = async (category: string) => {
@@ -291,12 +311,19 @@ const BudgetAnalyzer: React.FC = () => {
   };
 
   const handleDeleteBudgetCategory = async (category: string) => {
-    if (!confirm(`Delete budget limit for "${category}"?`)) return;
+    const ok = await confirm({
+      title: 'Delete Budget Limit',
+      message: `Are you sure you want to delete the budget limit for "${category}"?`,
+      confirmLabel: 'Delete',
+      tone: 'danger',
+    });
+    if (!ok) return;
     if (editingCategory === category) setEditingCategory(null);
     try {
       await removeBudgetCategory(category);
     } catch (error) {
       console.error('Error deleting budget:', error);
+      alert('Failed to delete budget category. Please try again.');
     }
   };
 
@@ -749,10 +776,10 @@ const BudgetAnalyzer: React.FC = () => {
                         </div>
                       </div>
                       <div className="flex items-center gap-1">
-                        <button onClick={() => openEditBill(bill)} className="p-1 text-slate-400 hover:text-blue-600 rounded" title="Edit bill">
+                        <button type="button" onClick={() => openEditBill(bill)} className="p-1 text-slate-400 hover:text-blue-600 rounded" title="Edit bill">
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
-                        <button onClick={() => handleDeleteBill(bill.id)} className="p-1 text-slate-400 hover:text-red-600 rounded" title="Delete bill">
+                        <button type="button" onClick={() => void handleDeleteBill(bill.id)} className="p-1 text-slate-400 hover:text-red-600 rounded" title="Delete bill">
                           <X className="w-4 h-4" />
                         </button>
                       </div>
@@ -867,10 +894,10 @@ const BudgetAnalyzer: React.FC = () => {
                       </td>
                       <td className="py-3 px-4 text-center">
                         <div className="inline-flex items-center gap-1">
-                          <button onClick={() => openEditTx(tx)} className="text-slate-400 hover:text-blue-600 p-1 rounded" title="Edit transaction">
+                          <button type="button" onClick={() => openEditTx(tx)} className="text-slate-400 hover:text-blue-600 p-1 rounded" title="Edit transaction">
                             <Pencil className="w-3.5 h-3.5" />
                           </button>
-                          <button onClick={() => removeTransaction(tx.id)} className="text-slate-400 hover:text-red-600 p-1 rounded" title="Delete transaction">
+                          <button type="button" onClick={() => void removeTransaction(tx.id)} className="text-slate-400 hover:text-red-600 p-1 rounded" title="Delete transaction">
                             <X className="w-4 h-4" />
                           </button>
                         </div>

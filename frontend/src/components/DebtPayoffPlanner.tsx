@@ -34,6 +34,7 @@ import {
   BentoChannelBarsCard,
 } from './ui/BentoPrimitives';
 import { useFinance, DebtItem, CreditCardItem } from '../context/FinanceContext';
+import { useConfirm } from '../context/ConfirmContext';
 import { calculateFamilyCashFlow, formatMoney } from '../lib/financeMath';
 
 type Debt = DebtItem;
@@ -211,6 +212,7 @@ function simulateDecliningInterest(
 }
 
 const DebtPayoffPlanner: React.FC<DebtPayoffPlannerProps> = ({ initialTab = 'payoff' }) => {
+  const confirm = useConfirm();
   const {
     debts,
     creditCards,
@@ -416,8 +418,19 @@ const DebtPayoffPlanner: React.FC<DebtPayoffPlannerProps> = ({ initialTab = 'pay
   };
 
   const handleRemoveDebt = async (id: string) => {
-    if (!confirm('Delete this loan?')) return;
-    await removeDebtFromStore(id);
+    const ok = await confirm({
+      title: 'Delete Loan',
+      message: 'Are you sure you want to delete this loan?',
+      confirmLabel: 'Delete',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    try {
+      await removeDebtFromStore(id);
+    } catch (error) {
+      console.error('Error deleting loan:', error);
+      alert('Failed to delete loan. Please try again.');
+    }
   };
 
   // CRUD handlers — Credit Cards
@@ -456,8 +469,19 @@ const DebtPayoffPlanner: React.FC<DebtPayoffPlannerProps> = ({ initialTab = 'pay
   };
 
   const handleRemoveCard = async (id: string) => {
-    if (!confirm('Delete this credit card?')) return;
-    await removeCreditCard(id);
+    const ok = await confirm({
+      title: 'Delete Credit Card',
+      message: 'Are you sure you want to delete this credit card?',
+      confirmLabel: 'Delete',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    try {
+      await removeCreditCard(id);
+    } catch (error) {
+      console.error('Error deleting credit card:', error);
+      alert('Failed to delete credit card. Please try again.');
+    }
   };
 
   // Live Declining-Balance Transfer Analysis

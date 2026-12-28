@@ -34,6 +34,7 @@ import { Modal } from './ui/Modal';
 import { ChartTooltip } from './ui/ChartTooltip';
 import { useAuth } from '../context/AuthContext';
 import { useFinance } from '../context/FinanceContext';
+import { useConfirm } from '../context/ConfirmContext';
 import {
   calculateFamilyCashFlow,
   getMortgageSnapshotAsOf,
@@ -125,6 +126,7 @@ const extractFirstName = (raw?: string | null): string | null => {
 
 const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
   const { user } = useAuth();
+  const confirm = useConfirm();
   const {
     investments,
     income,
@@ -1756,7 +1758,21 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
                           </button>
                           <button
                             type="button"
-                            onClick={() => removeGoal(rawGoal.id)}
+                            onClick={async () => {
+                              const ok = await confirm({
+                                title: 'Delete Goal',
+                                message: `Are you sure you want to delete "${rawGoal.name}"?`,
+                                confirmLabel: 'Delete',
+                                tone: 'danger',
+                              });
+                              if (!ok) return;
+                              try {
+                                await removeGoal(rawGoal.id);
+                              } catch (error) {
+                                console.error('Error deleting goal:', error);
+                                alert('Failed to delete goal. Please try again.');
+                              }
+                            }}
                             className="p-1 text-slate-400 hover:text-rose-500 rounded"
                             aria-label={`Delete ${rawGoal.name}`}
                           >

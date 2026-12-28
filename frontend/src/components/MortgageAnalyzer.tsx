@@ -41,6 +41,7 @@ import {
   BentoChannelBarsCard,
 } from './ui/BentoPrimitives';
 import { useFinance, MortgageItem } from '../context/FinanceContext';
+import { useConfirm } from '../context/ConfirmContext';
 import {
   calculateMortgagePayment,
   getPropertyMonthlyExpenses,
@@ -56,6 +57,7 @@ import {
 type Property = MortgageItem;
 
 const MortgageAnalyzer: React.FC = () => {
+  const confirm = useConfirm();
   const {
     mortgages: properties,
     income,
@@ -430,11 +432,18 @@ const MortgageAnalyzer: React.FC = () => {
 
   const removeProperty = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!confirm('Are you sure you want to delete this property?')) return;
+    const ok = await confirm({
+      title: 'Delete Property',
+      message: 'Are you sure you want to delete this property and its mortgage details?',
+      confirmLabel: 'Delete',
+      tone: 'danger',
+    });
+    if (!ok) return;
     try {
       await removeMortgage(id);
     } catch (error) {
       console.error('Error removing property:', error);
+      alert('Failed to delete property. Please try again.');
     }
   };
 

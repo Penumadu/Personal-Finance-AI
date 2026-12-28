@@ -661,7 +661,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const unsub = onSnapshot(
         q,
         (snapshot) => {
-          const docs = snapshot.docs.map((d) => ({ id: d.id, ...d.data() })) as any[];
+          const docs = snapshot.docs.map((d) => ({ ...d.data(), id: d.id })) as any[];
           if (sortByDate) {
             docs.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
           }
@@ -787,7 +787,10 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         });
         return;
       }
-      await updateDoc(doc(db!, 'investments', id), sanitizeInvestmentPayload(item, true));
+      await updateDoc(doc(db!, 'investments', id), {
+        ...sanitizeInvestmentPayload(item, true),
+        id: deleteField(),
+      });
     },
     [isGuest]
   );
@@ -802,6 +805,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         });
         return;
       }
+      if (!id) throw new Error('Missing investment ID.');
       await deleteDoc(doc(db!, 'investments', id));
     },
     [isGuest]
@@ -836,7 +840,10 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         });
         return;
       }
-      await updateDoc(doc(db!, 'income_sources', id), sanitizeIncomePayload(item, true));
+      await updateDoc(doc(db!, 'income_sources', id), {
+        ...sanitizeIncomePayload(item, true),
+        id: deleteField(),
+      });
     },
     [isGuest]
   );
@@ -851,6 +858,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         });
         return;
       }
+      if (!id) throw new Error('Missing income source ID.');
       await deleteDoc(doc(db!, 'income_sources', id));
     },
     [isGuest]
@@ -885,7 +893,10 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         });
         return;
       }
-      await updateDoc(doc(db!, 'credit_cards', id), sanitizeCreditCardPayload(item));
+      await updateDoc(doc(db!, 'credit_cards', id), {
+        ...sanitizeCreditCardPayload(item),
+        id: deleteField(),
+      });
     },
     [isGuest]
   );
@@ -900,6 +911,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         });
         return;
       }
+      if (!id) throw new Error('Missing credit card ID.');
       await deleteDoc(doc(db!, 'credit_cards', id));
     },
     [isGuest]
@@ -934,7 +946,10 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         });
         return;
       }
-      await updateDoc(doc(db!, 'debts', id), sanitizeDebtPayload(item, true));
+      await updateDoc(doc(db!, 'debts', id), {
+        ...sanitizeDebtPayload(item, true),
+        id: deleteField(),
+      });
     },
     [isGuest]
   );
@@ -949,6 +964,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         });
         return;
       }
+      if (!id) throw new Error('Missing debt ID.');
       await deleteDoc(doc(db!, 'debts', id));
     },
     [isGuest]
@@ -985,7 +1001,10 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         });
         return;
       }
-      await updateDoc(doc(db!, 'mortgages', id), sanitizeMortgagePayload(item, true));
+      await updateDoc(doc(db!, 'mortgages', id), {
+        ...sanitizeMortgagePayload(item, true),
+        id: deleteField(),
+      });
     },
     [isGuest]
   );
@@ -1000,6 +1019,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         });
         return;
       }
+      if (!id) throw new Error('Missing mortgage ID.');
       await deleteDoc(doc(db!, 'mortgages', id));
     },
     [isGuest]
@@ -1036,7 +1056,10 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         });
         return;
       }
-      await updateDoc(doc(db!, 'transactions', id), clean);
+      await updateDoc(doc(db!, 'transactions', id), {
+        ...clean,
+        id: deleteField(),
+      });
     },
     [isGuest]
   );
@@ -1082,6 +1105,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         });
         return;
       }
+      if (!id) throw new Error('Missing transaction ID.');
       await deleteDoc(doc(db!, 'transactions', id));
     },
     [isGuest]
@@ -1116,7 +1140,10 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         });
         return;
       }
-      await updateDoc(doc(db!, 'recurring_bills', id), sanitizeRecurringBillPayload(item, true));
+      await updateDoc(doc(db!, 'recurring_bills', id), {
+        ...sanitizeRecurringBillPayload(item, true),
+        id: deleteField(),
+      });
     },
     [isGuest]
   );
@@ -1131,6 +1158,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         });
         return;
       }
+      if (!id) throw new Error('Missing recurring bill ID.');
       await deleteDoc(doc(db!, 'recurring_bills', id));
     },
     [isGuest]
