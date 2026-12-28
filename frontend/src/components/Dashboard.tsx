@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import { Modal } from './ui/Modal';
 import { ChartTooltip } from './ui/ChartTooltip';
+import { useAuth } from '../context/AuthContext';
 import { useFinance } from '../context/FinanceContext';
 import {
   calculateFamilyCashFlow,
@@ -113,7 +114,17 @@ const NoteSparkleIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-
   </svg>
 );
 
+const extractFirstName = (raw?: string | null): string | null => {
+  if (!raw) return null;
+  const cleaned = raw.trim();
+  if (!cleaned) return null;
+  const token = cleaned.split(/[\s._-]+/).find(Boolean);
+  if (!token) return null;
+  return token.charAt(0).toUpperCase() + token.slice(1);
+};
+
 const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
+  const { user } = useAuth();
   const {
     investments,
     income,
@@ -145,6 +156,25 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
 
   const currency = preferences.currency;
   const currentMonthKey = getYearMonthKey();
+
+  const firstName = useMemo(() => {
+    const customFullName =
+      preferences.fullName?.trim() && preferences.fullName.trim() !== 'Srini Finance'
+        ? preferences.fullName.trim()
+        : null;
+
+    if (user?.isAnonymous) {
+      return extractFirstName(preferences.fullName || user.displayName);
+    }
+
+    return extractFirstName(
+      customFullName || user?.displayName || user?.email?.split('@')[0]
+    );
+  }, [user, preferences.fullName]);
+
+  const snapshotHeading = firstName
+    ? `${firstName}${firstName.toLowerCase().endsWith('s') ? "'" : "'s"} Financial Snapshot`
+    : 'Your Financial Snapshot';
 
   // Interactive Bento Widget States
   const [selectedMonthKey, setSelectedMonthKey] = useState<string>(currentMonthKey);
@@ -1058,6 +1088,60 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
 
   return (
     <div className="space-y-5">
+      {/* Personalized Financial Snapshot Banner */}
+      <section className="saas-card px-5 py-4 sm:px-6 sm:py-5 relative overflow-hidden">
+        <div
+          className="pointer-events-none absolute -right-12 -top-12 w-48 h-48 rounded-full bg-gradient-to-br from-[#7C4DFF]/10 via-[#1D9BF0]/10 to-[#FF4A22]/10 dark:from-[#7C4DFF]/20 dark:via-[#1D9BF0]/15 dark:to-transparent blur-2xl"
+          aria-hidden="true"
+        />
+        <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div
+              className="w-11 h-11 rounded-2xl bg-[#111827] dark:bg-[#7C4DFF] text-white shadow-[0_6px_18px_-6px_rgba(15,23,42,0.28)] flex items-center justify-center shrink-0 relative font-heading font-bold text-base"
+              aria-hidden="true"
+            >
+              {firstName ? firstName.charAt(0).toUpperCase() : 'F'}
+              <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#FF4A22] ring-2 ring-white dark:ring-[#131722]" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-xl sm:text-2xl font-heading font-semibold text-[#111827] dark:text-white tracking-[-0.025em] truncate">
+                  {snapshotHeading}
+                </h1>
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#F3EEFF] dark:bg-violet-950/70 text-[#7C4DFF] dark:text-violet-300">
+                  {formatMonthKeyLabel(selectedMonthKey)}
+                </span>
+              </div>
+              <p className="text-xs sm:text-[13px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                {preferences.householdName} · {preferences.useNetIncome ? 'After-Tax' : 'Pre-Tax'} cash flow, net worth &amp; balance sheet overview
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 shrink-0">
+            <div className="px-3.5 py-2 rounded-2xl bg-[#F8F9FB] dark:bg-slate-800/70 border border-slate-100 dark:border-slate-800">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Net Worth</p>
+              <p className="text-sm sm:text-base font-heading font-semibold text-[#111827] dark:text-white tabular-nums leading-tight mt-0.5">
+                {formatMoney(netWorth, currency)}
+              </p>
+            </div>
+            <div className="px-3.5 py-2 rounded-2xl bg-[#F8F9FB] dark:bg-slate-800/70 border border-slate-100 dark:border-slate-800">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Monthly Surplus</p>
+              <p
+                className={`text-sm sm:text-base font-heading font-semibold tabular-nums leading-tight mt-0.5 ${
+                  monthlySurplus >= 0
+                    ? 'text-[#16A34A] dark:text-emerald-400'
+                    : 'text-[#FF4A22] dark:text-rose-400'
+                }`}
+              >
+                {monthlySurplus >= 0 ? '+' : ''}
+                {formatMoney(monthlySurplus, currency)}
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* Sleek Minimal Outcrowd Top Control Ribbon */}
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">

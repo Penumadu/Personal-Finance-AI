@@ -42,7 +42,7 @@ import type { Page } from './types';
 type SettingsTab = 'profile' | 'notifications' | 'security' | 'appearance';
 
 const PAGE_LABELS: Record<Page, string> = {
-  dashboard: 'Workspace Overview',
+  dashboard: 'Financial Snapshot',
   summary: 'Family Financial Report',
   insights: 'Optimization & What-If Lab',
   income: 'Income & Tax Engine',
