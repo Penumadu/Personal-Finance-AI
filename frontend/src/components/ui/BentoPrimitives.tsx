@@ -134,6 +134,23 @@ export interface BentoFunnelStage {
   isAdverse?: boolean;
 }
 
+const FUNNEL_STAGE_COLORS = [
+  { bar: 'bg-[#6366F1]', badge: 'text-[#4F46E5] dark:text-indigo-300' }, // Indigo
+  { bar: 'bg-[#0EA5E9]', badge: 'text-[#0284C7] dark:text-sky-300' },    // Sky Blue
+  { bar: 'bg-[#10B981]', badge: 'text-[#059669] dark:text-emerald-300' }, // Emerald
+  { bar: 'bg-[#F59E0B]', badge: 'text-[#D97706] dark:text-amber-300' },   // Amber
+  { bar: 'bg-[#8B5CF6]', badge: 'text-[#7C3AED] dark:text-violet-300' },  // Violet
+];
+
+const CHANNEL_BAR_PALETTE = [
+  '#7C4DFF', // Violet
+  '#1D9BF0', // Sky Blue
+  '#10B981', // Emerald
+  '#F59E0B', // Amber
+  '#EC4899', // Rose Pink
+  '#06B6D4', // Cyan
+];
+
 export const BentoFunnelCard: React.FC<{
   title: string;
   stages: BentoFunnelStage[];
@@ -202,13 +219,18 @@ export const BentoFunnelCard: React.FC<{
         {stages.map((stage, idx) => {
           const baseline = stage.isBaseline ?? idx === 0;
           const clampedH = Math.max(20, Math.min(100, stage.heightPct));
+          const palette = FUNNEL_STAGE_COLORS[Math.max(0, idx - 1) % FUNNEL_STAGE_COLORS.length];
+          const barClass = stage.isAdverse ? 'bg-rose-600' : palette.bar;
+          const badgeTextClass = stage.isAdverse
+            ? 'text-rose-600 dark:text-rose-300'
+            : palette.badge;
           return (
             <div key={stage.id} className="flex flex-col items-center">
               {baseline ? (
                 <div
-                  className={`w-full ${columnHeightClass} rounded-[18px] bg-[#FCEEE9] dark:bg-[#2A1D1B] border border-[#F8DDD3]/80 dark:border-orange-950/60 flex flex-col justify-end items-center pb-4 px-2`}
+                  className={`w-full ${columnHeightClass} rounded-[18px] bg-[#EEF2FF] dark:bg-indigo-950/50 border border-[#DCE4FF] dark:border-indigo-900/60 flex flex-col justify-end items-center pb-4 px-2`}
                 >
-                  <span className="text-sm sm:text-[15px] font-medium text-[#111827] dark:text-orange-100 tabular-nums text-center">
+                  <span className="text-sm sm:text-[15px] font-medium text-[#1E1B4B] dark:text-indigo-100 tabular-nums text-center">
                     {stage.valueFormatted}
                   </span>
                 </div>
@@ -217,13 +239,13 @@ export const BentoFunnelCard: React.FC<{
                   className={`w-full ${columnHeightClass} rounded-[18px] hatch-funnel flex flex-col justify-end relative overflow-visible`}
                 >
                   <div
-                    className={`w-full rounded-[16px] relative flex flex-col justify-end items-center pb-4 px-2 transition-all duration-300 ${
-                      stage.isAdverse ? 'bg-rose-600' : 'bg-[#FF4A22]'
-                    }`}
+                    className={`w-full rounded-[16px] relative flex flex-col justify-end items-center pb-4 px-2 transition-all duration-300 ${barClass}`}
                     style={{ height: `${clampedH}%` }}
                   >
                     {stage.dropLabel && (
-                      <span className="absolute -top-3.5 left-1/2 -translate-x-1/2 whitespace-nowrap px-2.5 py-0.5 rounded-lg bg-white dark:bg-[#1A202E] text-[#FF4A22] dark:text-[#FF7455] text-[11px] font-semibold shadow-[0_4px_12px_rgba(15,23,42,0.10)] border border-slate-100 dark:border-slate-700/80 tabular-nums">
+                      <span
+                        className={`absolute -top-3.5 left-1/2 -translate-x-1/2 whitespace-nowrap px-2.5 py-0.5 rounded-lg bg-white dark:bg-[#1A202E] ${badgeTextClass} text-[11px] font-semibold shadow-[0_4px_12px_rgba(15,23,42,0.10)] border border-slate-100 dark:border-slate-700/80 tabular-nums`}
+                      >
                         ▼ {stage.dropLabel}
                       </span>
                     )}
@@ -560,12 +582,15 @@ export const BentoChannelBarsCard: React.FC<{
 
                   <div className="flex-1 relative h-7 flex items-center">
                     <div
-                      className={`h-3.5 rounded-r-[5px] transition-all duration-300 ${
-                        isFeatured
-                          ? 'hatch-purple-bar shadow-[0_4px_12px_-2px_rgba(124,77,255,0.42)]'
-                          : 'bg-[#E5DFFE] dark:bg-violet-950/60 group-hover:bg-[#D5CCFD]'
-                      }`}
-                      style={{ width: `${widthPct}%` }}
+                      className="h-3.5 rounded-r-[5px] transition-all duration-300"
+                      style={{
+                        width: `${widthPct}%`,
+                        backgroundColor: CHANNEL_BAR_PALETTE[idx % CHANNEL_BAR_PALETTE.length],
+                        opacity: isFeatured ? 1 : 0.65,
+                        boxShadow: isFeatured
+                          ? `0 4px 12px -2px ${CHANNEL_BAR_PALETTE[idx % CHANNEL_BAR_PALETTE.length]}66`
+                          : undefined,
+                      }}
                     />
                     {isFeatured && (
                       <span

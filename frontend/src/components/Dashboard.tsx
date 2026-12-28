@@ -117,6 +117,22 @@ const NoteSparkleIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-
   </svg>
 );
 
+const DASHBOARD_FUNNEL_COLORS = [
+  { bar: 'bg-[#6366F1]', badge: 'text-[#4F46E5] dark:text-indigo-300' },
+  { bar: 'bg-[#0EA5E9]', badge: 'text-[#0284C7] dark:text-sky-300' },
+  { bar: 'bg-[#10B981]', badge: 'text-[#059669] dark:text-emerald-300' },
+  { bar: 'bg-[#F59E0B]', badge: 'text-[#D97706] dark:text-amber-300' },
+];
+
+const DASHBOARD_CHANNEL_PALETTE = [
+  '#7C4DFF',
+  '#1D9BF0',
+  '#10B981',
+  '#F59E0B',
+  '#EC4899',
+  '#06B6D4',
+];
+
 const DEFAULT_DASHBOARD_WIDGETS = [
   'wealth-trend',
   'funnel',
@@ -1587,45 +1603,50 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
             )}
           </div>
 
-          {/* 4 Signature Outcrowd Funnel Columns */}
+          {/* 4-Stage Multi-Color Funnel Columns */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5 mt-5">
-            {funnelStages.map((stage) => (
-              <div key={stage.id} className="flex flex-col items-center">
-                {stage.isBaseline ? (
-                  /* Stage 1: Soft Warm Blush / Peach Full Column */
-                  <div className="w-full h-[212px] rounded-[18px] bg-[#FCEEE9] dark:bg-[#2A1D1B] border border-[#F8DDD3]/80 dark:border-orange-950/60 flex flex-col justify-end items-center pb-4 px-2">
-                    <span className="text-[15px] sm:text-base font-medium text-[#111827] dark:text-orange-100 tabular-nums">
-                      {formatMoney(stage.amount, currency)}
-                    </span>
-                  </div>
-                ) : (
-                  /* Stages 2-4: Diagonal Hatched Upper Leak Zone + #FF4A22 Vermilion Block + Floating Drop Pill */
-                  <div className="w-full h-[212px] rounded-[18px] hatch-funnel flex flex-col justify-end relative overflow-visible">
-                    <div
-                      className={`w-full rounded-[16px] relative flex flex-col justify-end items-center pb-4 px-2 transition-all duration-300 ${
-                        stage.isNegative
-                          ? 'bg-rose-600'
-                          : 'bg-[#FF4A22]'
-                      }`}
-                      style={{ height: `${stage.heightPct}%` }}
-                    >
-                      {stage.dropPct !== null && (
-                        <span className="absolute -top-3.5 left-1/2 -translate-x-1/2 whitespace-nowrap px-2.5 py-0.5 rounded-lg bg-white dark:bg-[#1A202E] text-[#FF4A22] dark:text-[#FF7455] text-[11px] font-semibold shadow-[0_4px_12px_rgba(15,23,42,0.10)] border border-slate-100 dark:border-slate-700/80 tabular-nums">
-                          ▼ {stage.dropPct.toFixed(1)}%
-                        </span>
-                      )}
-                      <span className="text-[15px] sm:text-base font-medium text-white tabular-nums">
-                        {stage.amount < 0 ? '-' : ''}
-                        {formatMoney(Math.abs(stage.amount), currency)}
+            {funnelStages.map((stage, idx) => {
+              const palette = DASHBOARD_FUNNEL_COLORS[Math.max(0, idx - 1) % DASHBOARD_FUNNEL_COLORS.length];
+              const barClass = stage.isNegative ? 'bg-rose-600' : palette.bar;
+              const badgeTextClass = stage.isNegative
+                ? 'text-rose-600 dark:text-rose-300'
+                : palette.badge;
+              return (
+                <div key={stage.id} className="flex flex-col items-center">
+                  {stage.isBaseline ? (
+                    /* Stage 1: Soft Indigo Baseline Full Column */
+                    <div className="w-full h-[212px] rounded-[18px] bg-[#EEF2FF] dark:bg-indigo-950/50 border border-[#DCE4FF] dark:border-indigo-900/60 flex flex-col justify-end items-center pb-4 px-2">
+                      <span className="text-[15px] sm:text-base font-medium text-[#1E1B4B] dark:text-indigo-100 tabular-nums">
+                        {formatMoney(stage.amount, currency)}
                       </span>
                     </div>
-                  </div>
-                )}
-                <span className="text-xs text-slate-400 dark:text-slate-400 mt-2.5 font-medium text-center truncate w-full">
-                  {stage.label}
-                </span>
-              </div>
-            ))}
+                  ) : (
+                    /* Stages 2-4: Diagonal Hatched Upper Leak Zone + Distinct Color Block + Floating Drop Pill */
+                    <div className="w-full h-[212px] rounded-[18px] hatch-funnel flex flex-col justify-end relative overflow-visible">
+                      <div
+                        className={`w-full rounded-[16px] relative flex flex-col justify-end items-center pb-4 px-2 transition-all duration-300 ${barClass}`}
+                        style={{ height: `${stage.heightPct}%` }}
+                      >
+                        {stage.dropPct !== null && (
+                          <span
+                            className={`absolute -top-3.5 left-1/2 -translate-x-1/2 whitespace-nowrap px-2.5 py-0.5 rounded-lg bg-white dark:bg-[#1A202E] ${badgeTextClass} text-[11px] font-semibold shadow-[0_4px_12px_rgba(15,23,42,0.10)] border border-slate-100 dark:border-slate-700/80 tabular-nums`}
+                          >
+                            ▼ {stage.dropPct.toFixed(1)}%
+                          </span>
+                        )}
+                        <span className="text-[15px] sm:text-base font-medium text-white tabular-nums">
+                          {stage.amount < 0 ? '-' : ''}
+                          {formatMoney(Math.abs(stage.amount), currency)}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                  <span className="text-xs text-slate-400 dark:text-slate-400 mt-2.5 font-medium text-center truncate w-full">
+                    {stage.label}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         </section>
 
@@ -2167,15 +2188,21 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
                           </div>
                         </div>
 
-                        {/* Pure Open Bar Canvas (matching Dribbble Spend by Channel) */}
+                        {/* Pure Open Bar Canvas with distinct color per channel */}
                         <div className="flex-1 relative h-7 flex items-center">
                           <div
-                            className={`h-3.5 rounded-r-[5px] transition-all duration-300 ${
-                              isFeatured
-                                ? 'hatch-purple-bar shadow-[0_4px_12px_-2px_rgba(124,77,255,0.42)]'
-                                : 'bg-[#E5DFFE] dark:bg-violet-950/60 group-hover:bg-[#D5CCFD]'
-                            }`}
-                            style={{ width: `${widthPct}%` }}
+                            className="h-3.5 rounded-r-[5px] transition-all duration-300"
+                            style={{
+                              width: `${widthPct}%`,
+                              backgroundColor:
+                                DASHBOARD_CHANNEL_PALETTE[idx % DASHBOARD_CHANNEL_PALETTE.length],
+                              opacity: isFeatured ? 1 : 0.65,
+                              boxShadow: isFeatured
+                                ? `0 4px 12px -2px ${
+                                    DASHBOARD_CHANNEL_PALETTE[idx % DASHBOARD_CHANNEL_PALETTE.length]
+                                  }66`
+                                : undefined,
+                            }}
                           />
 
                           {/* Floating Jet-Black Pill Callout perched cleanly in open whitespace above the bar */}

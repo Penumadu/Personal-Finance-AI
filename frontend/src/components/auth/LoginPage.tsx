@@ -171,16 +171,16 @@ const LoginPage: React.FC = () => {
             <div className="col-span-5 saas-card p-5 flex flex-col justify-between">
               <span className="text-xs font-semibold text-[#111827] dark:text-white">Cash-Flow Funnel</span>
               <div className="grid grid-cols-3 gap-2 items-end h-28 mt-3">
-                <div className="h-full rounded-xl bg-[#FCEEE9] dark:bg-[#FF4A22]/20 text-[#111827] dark:text-white flex items-end justify-center pb-2 text-[10px] font-semibold">
+                <div className="h-full rounded-xl bg-[#EEF2FF] dark:bg-indigo-950/50 text-[#1E1B4B] dark:text-indigo-100 flex items-end justify-center pb-2 text-[10px] font-semibold">
                   100%
                 </div>
                 <div className="h-full rounded-xl hatch-funnel flex items-end">
-                  <div className="w-full h-[76%] rounded-xl bg-[#FF4A22] flex items-end justify-center pb-2 text-[10px] font-semibold text-white">
+                  <div className="w-full h-[76%] rounded-xl bg-[#6366F1] flex items-end justify-center pb-2 text-[10px] font-semibold text-white">
                     76%
                   </div>
                 </div>
                 <div className="h-full rounded-xl hatch-funnel flex items-end">
-                  <div className="w-full h-[42%] rounded-xl bg-[#FF4A22] flex items-end justify-center pb-2 text-[10px] font-semibold text-white">
+                  <div className="w-full h-[42%] rounded-xl bg-[#10B981] flex items-end justify-center pb-2 text-[10px] font-semibold text-white">
                     28%
                   </div>
                 </div>
