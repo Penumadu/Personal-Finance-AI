@@ -70,7 +70,12 @@ const AppContent: React.FC = () => {
     resetGuestData,
     exportBackupData,
     importBackupData,
+    hasGuestDataToMigrate,
+    migrateGuestDataToCloud,
+    dismissGuestMigration,
   } = useFinance();
+
+  const [migratingGuest, setMigratingGuest] = useState(false);
 
   const [currentPage, setCurrentPage] = useState<Page>('dashboard');
   const [showSettings, setShowSettings] = useState(false);
@@ -426,8 +431,8 @@ const AppContent: React.FC = () => {
                 <span
                   className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
                     shellCashFlow.isDeficit
-                      ? 'bg-[#FEECE9] text-[#FF4A22]'
-                      : 'bg-[#EAFBF0] text-[#16A34A]'
+                      ? 'bg-[#FEECE9] text-[#FF4A22] dark:bg-rose-950/60 dark:text-rose-300'
+                      : 'bg-[#EAFBF0] text-[#16A34A] dark:bg-emerald-950/60 dark:text-emerald-300'
                   }`}
                 >
                   {shellCashFlow.isDeficit ? '▼ Deficit' : '▲ Surplus'}
@@ -505,6 +510,18 @@ const AppContent: React.FC = () => {
                   setShowCommandPalette(true);
                 }}
                 aria-label="Open quick jump command palette"
+                className="md:hidden p-2 text-slate-500 hover:text-[#111827] dark:text-slate-400 dark:hover:text-white hover:bg-[#F4F5F8] dark:hover:bg-slate-800 rounded-xl transition-colors"
+                title="Search & Jump (⌘K)"
+              >
+                <Search className="w-4 h-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCommandQuery('');
+                  setShowCommandPalette(true);
+                }}
+                aria-label="Open quick jump command palette"
                 className="hidden md:flex items-center gap-2.5 px-3 py-1.5 text-xs text-slate-400 bg-[#F4F5F8] dark:bg-slate-800/90 hover:bg-[#EAECEF] dark:hover:bg-slate-800 rounded-xl transition-colors w-52 justify-between"
               >
                 <span className="flex items-center gap-2">
@@ -574,13 +591,53 @@ const AppContent: React.FC = () => {
         </div>
 
         {backupBanner && (
-          <div className="mx-4 sm:mx-6 lg:mx-7 mt-2 rounded-2xl bg-[#EAFBF0] border border-[#C2EAD1] text-[#15803D] text-xs font-semibold px-4 py-2 text-center">
+          <div className="mx-4 sm:mx-6 lg:mx-7 mt-2 rounded-2xl bg-[#EAFBF0] dark:bg-emerald-950/60 border border-[#C2EAD1] dark:border-emerald-800 text-[#15803D] dark:text-emerald-200 text-xs font-semibold px-4 py-2 text-center">
             {backupBanner}
           </div>
         )}
 
-        {/* Page Content */}
-        <main className="flex-1 px-4 sm:px-6 lg:px-7 py-4 lg:py-5 max-w-[1400px] w-full mx-auto mb-24 lg:mb-4">
+        {hasGuestDataToMigrate && (
+          <div className="mx-4 sm:mx-6 lg:mx-7 mt-2 rounded-2xl bg-violet-50 dark:bg-violet-950/50 border border-violet-200 dark:border-violet-800/80 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 max-w-[1400px] lg:mx-auto w-[calc(100%-2rem)] sm:w-[calc(100%-3rem)] lg:w-[calc(100%-3.5rem)]">
+            <div className="flex items-center gap-2.5 text-xs text-violet-900 dark:text-violet-100">
+              <Sparkles className="w-4 h-4 text-[#7C4DFF] shrink-0" />
+              <span>
+                <strong>Local Guest data found on this browser.</strong> Import it into your cloud account?
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={migratingGuest}
+                onClick={async () => {
+                  setMigratingGuest(true);
+                  try {
+                    const res = await migrateGuestDataToCloud();
+                    setBackupBanner(`Imported ${res.itemCount} guest records into your cloud account.`);
+                    setTimeout(() => setBackupBanner(null), 5000);
+                  } catch (err) {
+                    console.error('Guest migration failed:', err);
+                    alert('Could not migrate guest data. Please try again.');
+                  } finally {
+                    setMigratingGuest(false);
+                  }
+                }}
+                className="px-3 py-1.5 rounded-xl bg-[#7C4DFF] text-white text-xs font-semibold hover:opacity-95 disabled:opacity-50"
+              >
+                {migratingGuest ? 'Importing...' : 'Import to Cloud'}
+              </button>
+              <button
+                type="button"
+                onClick={dismissGuestMigration}
+                className="px-2.5 py-1.5 rounded-xl text-xs font-medium text-violet-700 dark:text-violet-300 hover:bg-violet-100 dark:hover:bg-violet-900/40"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Page Content (extra bottom padding ensures floating Ask AI Advisor pill never obscures bottom-right cards) */}
+        <main className="flex-1 px-4 sm:px-6 lg:px-7 py-4 lg:py-5 max-w-[1400px] w-full mx-auto pb-28 lg:pb-20">
           {renderPage()}
         </main>
       </div>

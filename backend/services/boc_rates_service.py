@@ -7,18 +7,20 @@ and caches results in memory with a built-in fallback if offline.
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
 import os
 import time
+from typing import Any, Dict, List, Optional
 import urllib.error
 import urllib.request
-from datetime import datetime
-from typing import Any, Dict, List, Optional
 
 DEFAULT_BOC_VALET_URL = (
     "https://www.bankofcanada.ca/valet/observations/V39079,V80691311/json?start_date=2020-01-01"
 )
 CACHE_TTL_SECONDS = 6 * 60 * 60  # 6 hours
+ERROR_RETRY_TTL_SECONDS = 60     # Retry after 60s when running on fallback/stale cache
+STANDARD_PRIME_SPREAD = 2.20     # Canadian chartered bank prime = BoC overnight target + 2.20%
 
 # Fallback Bank of Canada policy & prime rate milestones (used only if network is unreachable)
 FALLBACK_RATE_EVENTS: List[Dict[str, Any]] = [
@@ -42,12 +44,16 @@ FALLBACK_RATE_EVENTS: List[Dict[str, Any]] = [
 ]
 
 
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
 class BankOfCanadaRatesService:
     """Fetches and caches live Bank of Canada policy and prime rates."""
 
     def __init__(self) -> None:
         self._cache: Optional[Dict[str, Any]] = None
-        self._cache_timestamp: float = 0.0
+        self._cache_expires_at: float = 0.0
 
     def get_canada_rates(
         self,
@@ -55,11 +61,7 @@ class BankOfCanadaRatesService:
         api_key: Optional[str] = None,
     ) -> Dict[str, Any]:
         now = time.monotonic()
-        if (
-            not force_refresh
-            and self._cache is not None
-            and (now - self._cache_timestamp) < CACHE_TTL_SECONDS
-        ):
+        if not force_refresh and self._cache is not None and now < self._cache_expires_at:
             return self._cache
 
         url = os.getenv("BOC_API_URL", DEFAULT_BOC_VALET_URL)
@@ -67,7 +69,7 @@ class BankOfCanadaRatesService:
 
         headers = {
             "Accept": "application/json",
-            "User-Agent": "FinanceAI/1.0 (+https://bankofcanada.ca/valet)",
+            "User-Agent": "FinanceAI/1.1 (+https://bankofcanada.ca/valet)",
         }
         if resolved_key:
             headers["Authorization"] = f"Bearer {resolved_key}"
@@ -78,15 +80,19 @@ class BankOfCanadaRatesService:
             with urllib.request.urlopen(req, timeout=8) as resp:
                 raw = json.loads(resp.read().decode("utf-8"))
             parsed = self._parse_valet_payload(raw, source="bank_of_canada_valet")
+            is_live = parsed.get("source") == "bank_of_canada_valet"
             self._cache = parsed
-            self._cache_timestamp = now
+            self._cache_expires_at = now + (CACHE_TTL_SECONDS if is_live else ERROR_RETRY_TTL_SECONDS)
             return parsed
         except (urllib.error.URLError, TimeoutError, ValueError, KeyError) as exc:
+            if self._cache is not None:
+                # Preserve previous valid snapshot during transient outage, retry in 60s
+                self._cache_expires_at = now + ERROR_RETRY_TTL_SECONDS
+                return self._cache
             fallback = self._build_fallback(error=str(exc))
-            if self._cache is None:
-                self._cache = fallback
-                self._cache_timestamp = now
-            return self._cache
+            self._cache = fallback
+            self._cache_expires_at = now + ERROR_RETRY_TTL_SECONDS
+            return fallback
 
     def _parse_valet_payload(
         self, payload: Dict[str, Any], source: str
@@ -94,10 +100,12 @@ class BankOfCanadaRatesService:
         observations = payload.get("observations") or []
         latest_policy: Optional[float] = None
         latest_prime: Optional[float] = None
-        latest_date: str = datetime.utcnow().strftime("%Y-%m-%d")
+        latest_date: str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
         last_policy: Optional[float] = None
-        last_prime: Optional[float] = None
+        observed_prime: Optional[float] = None
+        observed_prime_policy_anchor: Optional[float] = None
+        prime_spread: float = STANDARD_PRIME_SPREAD
         rate_events: List[Dict[str, Any]] = []
 
         for obs in observations:
@@ -107,23 +115,54 @@ class BankOfCanadaRatesService:
             pol_raw = (obs.get("V39079") or {}).get("v")
             pri_raw = (obs.get("V80691311") or {}).get("v")
 
-            if pri_raw is not None:
-                try:
-                    last_prime = float(pri_raw)
-                except (TypeError, ValueError):
-                    pass
-
+            pol: Optional[float] = None
             if pol_raw is not None:
                 try:
                     pol = float(pol_raw)
                 except (TypeError, ValueError):
-                    continue
+                    pol = None
 
+            pri: Optional[float] = None
+            if pri_raw is not None:
+                try:
+                    pri = float(pri_raw)
+                except (TypeError, ValueError):
+                    pri = None
+
+            policy_changed_today = (
+                pol is not None
+                and last_policy is not None
+                and abs(pol - last_policy) >= 0.001
+            )
+
+            # Weekly V80691311 prints on Wednesdays BEFORE commercial banks move Prime on Thursday.
+            # Ignore a same-Wednesday pre-announcement V80691311 print when V39079 changed that day.
+            if pri is not None and not policy_changed_today:
+                observed_prime = pri
+                ref_pol = pol if pol is not None else last_policy
+                if ref_pol is not None:
+                    observed_prime_policy_anchor = ref_pol
+                    inferred_spread = round(pri - ref_pol, 2)
+                    if 1.50 <= inferred_spread <= 3.00:
+                        prime_spread = inferred_spread
+                latest_prime = pri
+
+            if pol is not None:
                 latest_policy = pol
                 latest_date = d
-                effective_prime = (
-                    last_prime if last_prime is not None else round(pol + 2.20, 2)
-                )
+
+                # If V39079 moved since the last weekly V80691311 observation, project the effective
+                # Prime Rate immediately using the established bank spread (+2.20%) so rate-change
+                # events and variable mortgages don't lag by 6 days until next Wednesday's V80691311.
+                if (
+                    observed_prime is not None
+                    and observed_prime_policy_anchor is not None
+                    and abs(pol - observed_prime_policy_anchor) < 0.001
+                ):
+                    effective_prime = round(observed_prime, 2)
+                else:
+                    effective_prime = round(pol + prime_spread, 2)
+
                 latest_prime = effective_prime
 
                 if last_policy is None:
@@ -131,17 +170,17 @@ class BankOfCanadaRatesService:
                         {
                             "date": d,
                             "policyRate": round(pol, 2),
-                            "primeRate": round(effective_prime, 2),
+                            "primeRate": effective_prime,
                             "changeBps": 0,
                         }
                     )
-                elif abs(pol - last_policy) >= 0.001:
+                elif policy_changed_today and last_policy is not None:
                     change_bps = int(round((pol - last_policy) * 100))
                     rate_events.append(
                         {
                             "date": d,
                             "policyRate": round(pol, 2),
-                            "primeRate": round(effective_prime, 2),
+                            "primeRate": effective_prime,
                             "changeBps": change_bps,
                         }
                     )
@@ -151,9 +190,8 @@ class BankOfCanadaRatesService:
             return self._build_fallback(error="No V39079 observations returned")
 
         if latest_prime is None:
-            latest_prime = round(latest_policy + 2.20, 2)
+            latest_prime = round(latest_policy + prime_spread, 2)
 
-        # Keep most recent 24 rate-change decisions (excluding initial baseline if >1)
         decisions = [e for e in rate_events if e["changeBps"] != 0]
         if not decisions and rate_events:
             decisions = rate_events[-1:]
@@ -172,7 +210,7 @@ class BankOfCanadaRatesService:
             "lastChangeDate": last_decision["date"],
             "rateChanges": decisions[-24:],
             "source": source,
-            "fetchedAt": datetime.utcnow().isoformat(timespec="seconds") + "Z",
+            "fetchedAt": _utc_now_iso(),
         }
 
     def _build_fallback(self, error: Optional[str] = None) -> Dict[str, Any]:
@@ -185,7 +223,7 @@ class BankOfCanadaRatesService:
             "lastChangeDate": latest["date"],
             "rateChanges": FALLBACK_RATE_EVENTS,
             "source": "fallback_cache",
-            "fetchedAt": datetime.utcnow().isoformat(timespec="seconds") + "Z",
+            "fetchedAt": _utc_now_iso(),
         }
         if error:
             result["note"] = f"Live Bank of Canada Valet API unavailable ({error}); using cached rate history."

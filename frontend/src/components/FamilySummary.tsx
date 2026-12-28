@@ -114,14 +114,15 @@ const FamilySummary: React.FC<FamilySummaryProps> = ({ onNavigate }) => {
         });
       }
     }
+    const refiBenchmark = Math.max(3.75, Number((canadaRates.policyRate + 1.6).toFixed(2)));
     mortgageSnapshots.forEach(({ mortgage, snap }) => {
-      const rate = parseFloat(mortgage.interestRate) || 0;
-      if (rate > 5.2 && snap.liveBalance > 0) {
-        const monthlySave = Math.round((snap.liveBalance * (rate - 4.85) / 100) / 12);
+      const rate = snap.effectiveInterestRate;
+      if (rate > refiBenchmark + 0.5 && snap.liveBalance > 0) {
+        const monthlySave = Math.round((snap.liveBalance * (rate - refiBenchmark) / 100) / 12);
         if (monthlySave > 0) {
           actions.push({
-            title: `Review ${mortgage.name} Rate (${rate}%)`,
-            detail: `Refinancing or shopping renewal near ~4.85% on ${formatMoney(snap.liveBalance, currency)} live balance.`,
+            title: `Review ${mortgage.name} Rate (${rate.toFixed(2)}%)`,
+            detail: `Refinancing or shopping renewal near ~${refiBenchmark.toFixed(2)}% on ${formatMoney(snap.liveBalance, currency)} live balance.`,
             estMonthlyImpact: monthlySave,
             page: 'mortgage',
           });

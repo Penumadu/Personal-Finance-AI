@@ -30,15 +30,20 @@ service cloud.firestore {
     //      - useNetIncome: bool (required)
     //      - darkMode: bool (required)
     //      - notifications: map (required, keys: rateAlerts, budgetAlerts, weeklyDigest [bools])
-    //      - registeredLimits: map (optional, keys: tfsaRoom, rrspRoom, respRoom [strings])
+    //      - registeredLimits: map (optional, keys: tfsaRoom, rrspRoom, respRoom, fhsaRoom [strings])
     //
-    // 4. Collection: investments
+    // 4. Collection: net_worth_snapshots
+    //    Document ID: {userId} (matches Firebase Auth UID)
+    //    Fields:
+    //      - items: list (required, max 240 items) - array of net worth snapshot maps
+    //
+    // 5. Collection: investments
     //    Document ID: auto-generated
     //    Fields:
     //      - userId: string (required, immutable, must equal request.auth.uid)
     //      - createdAt: string (optional, immutable, 0..40 chars)
     //      - name: string (required, 1..150 chars)
-    //      - type: string (required, enum: tfsa | rrsp | non_registered | resp | corp | rental | stocks | bonds | gics | savings)
+    //      - type: string (required, enum: tfsa | rrsp | fhsa | non_registered | resp | corp | rental | stocks | bonds | gics | savings)
     //      - value: string (required, 1..30 chars)
     //      - return_rate: string (required, 0..30 chars)
     //      - ytd_return: string (required, 0..30 chars)
@@ -47,6 +52,7 @@ service cloud.firestore {
     //      - last_updated: string (required, 0..40 chars)
     //      - holdings: list (optional, max 200 items)
     //      - cash_balance: string (optional, 0..30 chars)
+    //      - contributedAmount: string (optional, 0..30 chars)
     //
     // 5. Collection: income_sources
     //    Document ID: auto-generated
@@ -203,6 +209,12 @@ service cloud.firestore {
              isValidList(data.items, 100);
     }
 
+    function isValidNetWorthSnapshotsDoc(data) {
+      return hasOnlyAllowedFields(['items']) &&
+             hasRequiredFields(['items']) &&
+             isValidList(data.items, 240);
+    }
+
     function isValidNotificationsMap(notif) {
       return notif is map &&
              notif.keys().hasOnly(['rateAlerts', 'budgetAlerts', 'weeklyDigest']) &&
@@ -214,10 +226,11 @@ service cloud.firestore {
 
     function isValidRegisteredLimits(limits) {
       return limits is map &&
-             limits.keys().hasOnly(['tfsaRoom', 'rrspRoom', 'respRoom']) &&
+             limits.keys().hasOnly(['tfsaRoom', 'rrspRoom', 'respRoom', 'fhsaRoom']) &&
              isValidOptionalString(limits, 'tfsaRoom', 0, 30) &&
              isValidOptionalString(limits, 'rrspRoom', 0, 30) &&
-             isValidOptionalString(limits, 'respRoom', 0, 30);
+             isValidOptionalString(limits, 'respRoom', 0, 30) &&
+             isValidOptionalString(limits, 'fhsaRoom', 0, 30);
     }
 
     function isValidUserPreferences(data) {
@@ -245,7 +258,7 @@ service cloud.firestore {
       return hasOnlyAllowedFields([
                'userId', 'createdAt', 'name', 'type', 'value', 'return_rate',
                'ytd_return', 'provider', 'risk_level', 'last_updated',
-               'holdings', 'cash_balance'
+               'holdings', 'cash_balance', 'contributedAmount'
              ]) &&
              hasRequiredFields([
                'userId', 'name', 'type', 'value', 'return_rate',
@@ -254,7 +267,7 @@ service cloud.firestore {
              validStringLength(data, 'userId', 1, 128) &&
              isValidOptionalString(data, 'createdAt', 0, 40) &&
              validStringLength(data, 'name', 1, 150) &&
-             data.type in ['tfsa', 'rrsp', 'non_registered', 'resp', 'corp', 'rental', 'stocks', 'bonds', 'gics', 'savings'] &&
+             data.type in ['tfsa', 'rrsp', 'fhsa', 'non_registered', 'resp', 'corp', 'rental', 'stocks', 'bonds', 'gics', 'savings'] &&
              validStringLength(data, 'value', 1, 30) &&
              validStringLength(data, 'return_rate', 0, 30) &&
              validStringLength(data, 'ytd_return', 0, 30) &&
@@ -262,7 +275,8 @@ service cloud.firestore {
              data.risk_level in ['low', 'medium', 'high'] &&
              validStringLength(data, 'last_updated', 0, 40) &&
              (!('holdings' in data) || isValidList(data.holdings, 200)) &&
-             isValidOptionalString(data, 'cash_balance', 0, 30);
+             isValidOptionalString(data, 'cash_balance', 0, 30) &&
+             isValidOptionalString(data, 'contributedAmount', 0, 30);
     }
 
     function isValidIncomeSource(data) {
@@ -404,6 +418,11 @@ service cloud.firestore {
     match /user_preferences/{userId} {
       allow read, delete: if isOwner(userId);
       allow create, update: if isOwner(userId) && isValidUserPreferences(request.resource.data);
+    }
+
+    match /net_worth_snapshots/{userId} {
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidNetWorthSnapshotsDoc(request.resource.data);
     }
 
     // ===============================================================

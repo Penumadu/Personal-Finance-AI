@@ -14,6 +14,7 @@ Frankfurter (ECB) public FX API before falling back to Yahoo FX or static rates.
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import csv
 import http.cookiejar
 import io
@@ -87,9 +88,17 @@ _FX_TTL_SECONDS = 1800.0     # 30 minutes
 _SEARCH_TTL_SECONDS = 900.0  # 15 minutes
 _YAHOO_COOLDOWN_SECONDS = 90.0
 
+_MAX_CACHE_ENTRIES = 512
 _QUOTE_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
 _FX_CACHE: Dict[str, Tuple[float, float]] = {}
 _SEARCH_CACHE: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
+
+
+def _cache_put(cache: Dict[str, Any], key: str, value: Any) -> None:
+    if len(cache) >= _MAX_CACHE_ENTRIES and key not in cache:
+        oldest_key = min(cache, key=lambda k: cache[k][0])
+        cache.pop(oldest_key, None)
+    cache[key] = (time.monotonic(), value)
 
 # Yahoo session state (cookie jar + crumb + 429 cooldown)
 _yahoo_cookie_jar: Optional[http.cookiejar.CookieJar] = None
@@ -478,11 +487,14 @@ def _fetch_from_stooq(clean_symbol: str, timeout: float = 5.0) -> Dict[str, Any]
 
     upper = clean_symbol.upper()
     if upper.endswith(".TO"):
-        base = upper[:-3].lower()
+        base = upper[:-3].lower().replace("-", ".")
         candidates = [(f"{base}.ca", "CAD", "TSX"), (f"{base}.to", "CAD", "TSX")]
-    elif upper.endswith(".V"):
-        base = upper[:-2].lower()
+    elif upper.endswith(".V") or upper.endswith(".VN"):
+        base = upper.rsplit(".", 1)[0].lower().replace("-", ".")
         candidates = [(f"{base}.ca", "CAD", "TSXV")]
+    elif upper.endswith(".NE"):
+        base = upper[:-3].lower().replace("-", ".")
+        candidates = [(f"{base}.ca", "CAD", "NEO")]
     else:
         base = upper.lower().replace("-", ".")
         candidates = [(f"{base}.us", "USD", "US"), (f"{base}.ca", "CAD", "TSX")]
@@ -557,7 +569,7 @@ def fetch_single_quote(symbol: str, timeout: float = 6.0) -> Dict[str, Any]:
     for provider in providers:
         try:
             quote = provider(clean_symbol, timeout=min(timeout, 5.0))
-            _QUOTE_CACHE[clean_symbol] = (time.monotonic(), quote)
+            _cache_put(_QUOTE_CACHE, clean_symbol, quote)
             return quote
         except urllib.error.HTTPError as exc:
             errors.append(f"{provider.__name__}: HTTP {exc.code}")
@@ -626,13 +638,13 @@ def fetch_fx_rate(from_currency: str, to_currency: str, timeout: float = 5.0) ->
         if dst == "CAD":
             rate = _fetch_boc_fx_to_cad(src, timeout=timeout)
             if rate and rate > 0:
-                _FX_CACHE[cache_key] = (time.monotonic(), round(rate, 6))
+                _cache_put(_FX_CACHE, cache_key, round(rate, 6))
                 return round(rate, 6)
         elif src == "CAD":
             inv = _fetch_boc_fx_to_cad(dst, timeout=timeout)
             if inv and inv > 0:
                 rate = round(1.0 / inv, 6)
-                _FX_CACHE[cache_key] = (time.monotonic(), rate)
+                _cache_put(_FX_CACHE, cache_key, rate)
                 return rate
     except Exception:
         pass
@@ -641,7 +653,7 @@ def fetch_fx_rate(from_currency: str, to_currency: str, timeout: float = 5.0) ->
     try:
         rate = _fetch_frankfurter_fx(src, dst, timeout=timeout)
         if rate and rate > 0:
-            _FX_CACHE[cache_key] = (time.monotonic(), round(rate, 6))
+            _cache_put(_FX_CACHE, cache_key, round(rate, 6))
             return round(rate, 6)
     except Exception:
         pass
@@ -652,7 +664,7 @@ def fetch_fx_rate(from_currency: str, to_currency: str, timeout: float = 5.0) ->
             q = _fetch_from_yahoo(f"{src}{dst}=X", timeout=timeout)
             if q["price"] > 0:
                 rate = round(float(q["price"]), 6)
-                _FX_CACHE[cache_key] = (time.monotonic(), rate)
+                _cache_put(_FX_CACHE, cache_key, rate)
                 return rate
         except Exception:
             pass
@@ -670,21 +682,39 @@ def fetch_quotes_batch(symbols: List[str], target_currency: str = "CAD") -> Dict
     errors: Dict[str, str] = {}
     target_ccy = (target_currency or "CAD").strip().upper()
 
+    unique_symbols: List[str] = []
     seen = set()
-    currencies_found = set()
     for raw in symbols:
         sym = (raw or "").strip().upper()
-        if not sym or sym in seen:
-            continue
-        seen.add(sym)
-        try:
-            q = fetch_single_quote(sym)
-            quotes[sym] = q
-            currencies_found.add(q.get("currency", "USD"))
-        except urllib.error.HTTPError as exc:
-            errors[sym] = f"HTTP {exc.code}"
-        except Exception as exc:
-            errors[sym] = str(exc)
+        if sym and sym not in seen:
+            seen.add(sym)
+            unique_symbols.append(sym)
+
+    currencies_found = set()
+    if len(unique_symbols) <= 1:
+        for sym in unique_symbols:
+            try:
+                q = fetch_single_quote(sym)
+                quotes[sym] = q
+                currencies_found.add(q.get("currency", "USD"))
+            except urllib.error.HTTPError as exc:
+                errors[sym] = f"HTTP {exc.code}"
+            except Exception as exc:
+                errors[sym] = str(exc)
+    else:
+        max_workers = min(6, len(unique_symbols))
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            future_map = {pool.submit(fetch_single_quote, sym): sym for sym in unique_symbols}
+            for fut in as_completed(future_map):
+                sym = future_map[fut]
+                try:
+                    q = fut.result()
+                    quotes[sym] = q
+                    currencies_found.add(q.get("currency", "USD"))
+                except urllib.error.HTTPError as exc:
+                    errors[sym] = f"HTTP {exc.code}"
+                except Exception as exc:
+                    errors[sym] = str(exc)
 
     fx_rates: Dict[str, float] = {target_ccy: 1.0}
     for ccy in currencies_found:
@@ -839,5 +869,5 @@ def search_tickers(query: str, limit: int = 8, timeout: float = 5.0) -> List[Dic
             break
 
     if merged:
-        _SEARCH_CACHE[cache_key] = (time.monotonic(), merged)
+        _cache_put(_SEARCH_CACHE, cache_key, merged)
     return merged

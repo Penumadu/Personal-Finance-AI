@@ -569,9 +569,9 @@ export const BentoChannelBarsCard: React.FC<{
                     />
                     {isFeatured && (
                       <span
-                        className="absolute -top-6 px-2.5 py-0.5 rounded-full bg-[#111827] dark:bg-white text-white dark:text-[#111827] text-[11px] font-semibold shadow-md whitespace-nowrap tabular-nums pointer-events-none transition-all duration-200 z-10"
+                        className="absolute -top-5 px-2 py-0.5 rounded-full bg-[#111827] dark:bg-white text-white dark:text-[#111827] text-[10px] font-semibold shadow-md whitespace-nowrap tabular-nums pointer-events-none transition-all duration-200 z-10 -translate-x-1/2"
                         style={{
-                          left: `${Math.min(76, Math.max(4, widthPct - 12))}%`,
+                          left: `${Math.min(82, Math.max(18, widthPct))}%`,
                         }}
                       >
                         {row.badge}

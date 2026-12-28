@@ -1,5 +1,18 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
-import { collection, query, where, onSnapshot, addDoc, deleteDoc, doc, setDoc, updateDoc, getDocs } from 'firebase/firestore';
+import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
+import {
+  collection,
+  query,
+  where,
+  onSnapshot,
+  addDoc,
+  deleteDoc,
+  doc,
+  setDoc,
+  updateDoc,
+  getDocs,
+  writeBatch,
+  deleteField,
+} from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useAuth } from './AuthContext';
 import {
@@ -37,7 +50,18 @@ export interface StockHolding {
 export interface InvestmentItem {
   id: string;
   name: string;
-  type: 'tfsa' | 'rrsp' | 'non_registered' | 'resp' | 'corp' | 'rental' | 'stocks' | 'bonds' | 'gics' | 'savings';
+  type:
+    | 'tfsa'
+    | 'rrsp'
+    | 'fhsa'
+    | 'non_registered'
+    | 'resp'
+    | 'corp'
+    | 'rental'
+    | 'stocks'
+    | 'bonds'
+    | 'gics'
+    | 'savings';
   value: string;
   return_rate: string;
   ytd_return: string;
@@ -46,6 +70,7 @@ export interface InvestmentItem {
   last_updated: string;
   holdings?: StockHolding[];
   cash_balance?: string;
+  contributedAmount?: string;
 }
 
 export interface IncomeItem {
@@ -132,6 +157,17 @@ export interface FinancialGoalItem {
   linkedType?: 'savings' | 'investments' | 'custom';
 }
 
+export interface NetWorthSnapshotItem {
+  monthKey: string; // YYYY-MM
+  dateISO: string; // YYYY-MM-DD
+  netWorth: number;
+  totalAssets: number;
+  totalLiabilities: number;
+  liquidAssets: number;
+  propertyEquity: number;
+  note?: string;
+}
+
 export interface UserPreferences {
   fullName: string;
   householdName: string;
@@ -148,6 +184,7 @@ export interface UserPreferences {
     tfsaRoom?: string;
     rrspRoom?: string;
     respRoom?: string;
+    fhsaRoom?: string;
   };
 }
 
@@ -175,6 +212,7 @@ const STORAGE_KEYS = {
   recurringBills: 'guest_recurring_bills',
   budgets: 'guest_budgets',
   goals: 'guest_goals',
+  netWorthSnapshots: 'guest_net_worth_snapshots',
   preferences: 'financeai_preferences',
 };
 
@@ -183,12 +221,282 @@ const DEFAULT_GOALS: FinancialGoalItem[] = [
   { id: 'goal-invest', name: 'Long-Term Investment Portfolio', target: '250000', current: '135000', color: '#10B981', linkedType: 'investments' },
 ];
 
+const VALID_INVESTMENT_TYPES = new Set([
+  'tfsa',
+  'rrsp',
+  'fhsa',
+  'non_registered',
+  'resp',
+  'corp',
+  'rental',
+  'stocks',
+  'bonds',
+  'gics',
+  'savings',
+]);
+const VALID_RISK_LEVELS = new Set(['low', 'medium', 'high']);
+const VALID_LOAN_TYPES = new Set(['car', 'loc', 'heloc', 'student', 'personal', 'other']);
+const VALID_MORTGAGE_TYPES = new Set(['fixed', 'variable', 'heloc']);
+const VALID_PAY_FREQS = new Set(['monthly', 'biweekly', 'accelerated']);
+const VALID_BILL_FREQS = new Set(['weekly', 'biweekly', 'monthly', 'quarterly', 'yearly']);
+const VALID_CURRENCIES = new Set(['CAD', 'USD', 'EUR', 'GBP']);
+
+function clampStr(val: unknown, maxLen: number, fallback = ''): string {
+  const s = (val == null ? '' : String(val)).trim();
+  return (s || fallback).slice(0, maxLen);
+}
+
+function clampReqStr(val: unknown, maxLen: number, fallback: string): string {
+  const s = (val == null ? '' : String(val)).trim();
+  return (s.length > 0 ? s : fallback).slice(0, maxLen);
+}
+
+function stripUndefinedDeep<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((v) => stripUndefinedDeep(v)) as unknown as T;
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = stripUndefinedDeep(v);
+      }
+    }
+    return out as T;
+  }
+  return value;
+}
+
+function sanitizeHoldings(holdings?: StockHolding[]): StockHolding[] | undefined {
+  if (!Array.isArray(holdings)) return undefined;
+  return holdings.slice(0, 200).map((h) => {
+    const clean: StockHolding = {
+      id: clampReqStr(h.id, 80, `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`),
+      symbol: clampReqStr(h.symbol, 24, 'STOCK').toUpperCase(),
+      shares: Number.isFinite(Number(h.shares)) ? Number(h.shares) : 0,
+    };
+    if (h.name !== undefined && String(h.name).trim()) clean.name = String(h.name).trim().slice(0, 120);
+    if (h.avgCost !== undefined && Number.isFinite(Number(h.avgCost))) clean.avgCost = Number(h.avgCost);
+    if (h.lastPrice !== undefined && Number.isFinite(Number(h.lastPrice))) clean.lastPrice = Number(h.lastPrice);
+    if (h.previousClose !== undefined && Number.isFinite(Number(h.previousClose))) clean.previousClose = Number(h.previousClose);
+    if (h.dayChangePercent !== undefined && Number.isFinite(Number(h.dayChangePercent))) clean.dayChangePercent = Number(h.dayChangePercent);
+    if (h.currency !== undefined && String(h.currency).trim()) clean.currency = String(h.currency).trim().toUpperCase().slice(0, 8);
+    if (h.fxToPortfolio !== undefined && Number.isFinite(Number(h.fxToPortfolio))) clean.fxToPortfolio = Number(h.fxToPortfolio);
+    if (h.lastSyncedAt !== undefined && String(h.lastSyncedAt).trim()) clean.lastSyncedAt = String(h.lastSyncedAt).trim().slice(0, 40);
+    return clean;
+  });
+}
+
+function sanitizeInvestmentPayload(item: Partial<InvestmentItem>, isUpdate = false): Record<string, unknown> {
+  const payload: Record<string, unknown> = {
+    name: clampReqStr(item.name, 150, 'Investment Account'),
+    type: VALID_INVESTMENT_TYPES.has(String(item.type)) ? item.type : 'non_registered',
+    value: clampReqStr(item.value, 30, '0'),
+    return_rate: clampStr(item.return_rate, 30, '0'),
+    ytd_return: clampStr(item.ytd_return, 30, '0'),
+    provider: clampStr(item.provider, 100, ''),
+    risk_level: VALID_RISK_LEVELS.has(String(item.risk_level)) ? item.risk_level : 'medium',
+    last_updated: clampStr(item.last_updated, 40, new Date().toISOString().split('T')[0]),
+  };
+  if (item.holdings !== undefined) {
+    payload.holdings = sanitizeHoldings(item.holdings) ?? [];
+  } else if (isUpdate) {
+    payload.holdings = deleteField();
+  }
+  if (item.cash_balance !== undefined && String(item.cash_balance).trim() !== '') {
+    payload.cash_balance = clampStr(item.cash_balance, 30, '0');
+  } else if (isUpdate) {
+    payload.cash_balance = deleteField();
+  }
+  if (item.contributedAmount !== undefined && String(item.contributedAmount).trim() !== '') {
+    payload.contributedAmount = clampStr(item.contributedAmount, 30, '0');
+  } else if (isUpdate) {
+    payload.contributedAmount = deleteField();
+  }
+  return payload;
+}
+
+function sanitizeIncomePayload(item: Partial<IncomeItem>, isUpdate = false): Record<string, unknown> {
+  const payload: Record<string, unknown> = {
+    source_type: clampReqStr(item.source_type, 50, 'salary'),
+    source_name: clampReqStr(item.source_name, 150, 'Income Source'),
+    amount: clampReqStr(item.amount, 30, '0'),
+    frequency: clampReqStr(item.frequency, 30, 'monthly'),
+  };
+  if (item.earner !== undefined && String(item.earner).trim() !== '') {
+    payload.earner = clampStr(item.earner, 100);
+  } else if (isUpdate) {
+    payload.earner = deleteField();
+  }
+  if (item.taxType === 'after_tax' || item.taxType === 'pre_tax') {
+    payload.taxType = item.taxType;
+  } else if (isUpdate) {
+    payload.taxType = deleteField();
+  }
+  if (item.taxRate !== undefined && String(item.taxRate).trim() !== '') {
+    payload.taxRate = clampStr(item.taxRate, 20);
+  } else if (isUpdate) {
+    payload.taxRate = deleteField();
+  }
+  return payload;
+}
+
+function sanitizeCreditCardPayload(item: Partial<CreditCardItem>): Record<string, unknown> {
+  return {
+    card_name: clampReqStr(item.card_name, 150, 'Credit Card'),
+    balance: clampReqStr(item.balance, 30, '0'),
+    apr: clampReqStr(item.apr, 20, '0'),
+    credit_limit: clampReqStr(item.credit_limit, 30, '1000'),
+  };
+}
+
+function sanitizeDebtPayload(item: Partial<DebtItem>, isUpdate = false): Record<string, unknown> {
+  const payload: Record<string, unknown> = {
+    name: clampReqStr(item.name, 150, 'Debt Account'),
+    balance: clampReqStr(item.balance, 30, '0'),
+    interest_rate: clampReqStr(item.interest_rate, 20, '0'),
+    minimum_payment: clampReqStr(item.minimum_payment, 30, '0'),
+  };
+  if (item.loan_type && VALID_LOAN_TYPES.has(item.loan_type)) {
+    payload.loan_type = item.loan_type;
+  } else if (isUpdate) {
+    payload.loan_type = deleteField();
+  }
+  if (item.credit_limit !== undefined && String(item.credit_limit).trim() !== '') {
+    payload.credit_limit = clampStr(item.credit_limit, 30);
+  } else if (isUpdate) {
+    payload.credit_limit = deleteField();
+  }
+  return payload;
+}
+
+function sanitizeMortgagePayload(item: Partial<MortgageItem>, isUpdate = false): Record<string, unknown> {
+  const payload: Record<string, unknown> = {
+    name: clampReqStr(item.name, 150, 'Property'),
+    address: clampStr(item.address, 250, ''),
+    propertyValue: clampReqStr(item.propertyValue, 30, '0'),
+    currentBalance: clampReqStr(item.currentBalance, 30, '0'),
+    interestRate: clampReqStr(item.interestRate, 20, '0'),
+    monthlyPayment: clampReqStr(item.monthlyPayment, 30, '0'),
+    originalAmount: clampReqStr(item.originalAmount, 30, '0'),
+    startDate: clampStr(item.startDate, 40, new Date().toISOString().split('T')[0]),
+    termMonths: clampReqStr(item.termMonths, 10, '300'),
+    loanType: VALID_MORTGAGE_TYPES.has(String(item.loanType)) ? item.loanType : 'fixed',
+    renewalDate: clampStr(item.renewalDate, 40, ''),
+    paymentFrequency: VALID_PAY_FREQS.has(String(item.paymentFrequency)) ? item.paymentFrequency : 'monthly',
+  };
+
+  const optStrFields: Array<keyof MortgageItem> = [
+    'propertyTaxAnnual',
+    'homeInsuranceMonthly',
+    'hoaMonthly',
+    'balanceAsOfDate',
+    'primeSpread',
+  ];
+  for (const field of optStrFields) {
+    const val = item[field];
+    if (val !== undefined && String(val).trim() !== '') {
+      payload[field] = clampStr(val, field === 'balanceAsOfDate' ? 40 : 30);
+    } else if (isUpdate) {
+      payload[field] = deleteField();
+    }
+  }
+
+  if (item.variablePaymentType === 'adjustable' || item.variablePaymentType === 'static') {
+    payload.variablePaymentType = item.variablePaymentType;
+  } else if (isUpdate) {
+    payload.variablePaymentType = deleteField();
+  }
+  if (item.propertyUse === 'primary' || item.propertyUse === 'rental') {
+    payload.propertyUse = item.propertyUse;
+  } else if (isUpdate) {
+    payload.propertyUse = deleteField();
+  }
+  return payload;
+}
+
+function sanitizeTransactionPayload(item: Partial<TransactionItem>): Record<string, unknown> {
+  return {
+    date: clampReqStr(item.date, 40, new Date().toISOString().split('T')[0]),
+    description: clampReqStr(item.description, 300, 'Transaction'),
+    amount: clampReqStr(item.amount, 30, '0'),
+    category: clampReqStr(item.category, 100, 'Other'),
+  };
+}
+
+function sanitizeRecurringBillPayload(item: Partial<RecurringBillItem>, isUpdate = false): Record<string, unknown> {
+  const payload: Record<string, unknown> = {
+    name: clampReqStr(item.name, 150, 'Recurring Bill'),
+    category: clampReqStr(item.category, 100, 'Other'),
+    amount: clampReqStr(item.amount, 30, '0'),
+    frequency: VALID_BILL_FREQS.has(String(item.frequency)) ? item.frequency : 'monthly',
+    essential: Boolean(item.essential),
+  };
+  if (item.dueDay !== undefined && String(item.dueDay).trim() !== '') {
+    payload.dueDay = clampStr(item.dueDay, 10);
+  } else if (isUpdate) {
+    payload.dueDay = deleteField();
+  }
+  return payload;
+}
+
+function sanitizePreferencesPayload(prefs: Partial<UserPreferences>): UserPreferences {
+  const rawTax = Number(prefs.effectiveTaxRate);
+  const safeTax = Number.isFinite(rawTax) ? Math.min(100, Math.max(0, rawTax)) : DEFAULT_PREFS.effectiveTaxRate;
+  const currency = VALID_CURRENCIES.has(String(prefs.currency))
+    ? (prefs.currency as UserPreferences['currency'])
+    : DEFAULT_PREFS.currency;
+
+  const clean: UserPreferences = {
+    fullName: clampStr(prefs.fullName, 100, DEFAULT_PREFS.fullName),
+    householdName: clampStr(prefs.householdName, 100, DEFAULT_PREFS.householdName),
+    currency,
+    effectiveTaxRate: safeTax,
+    useNetIncome: typeof prefs.useNetIncome === 'boolean' ? prefs.useNetIncome : DEFAULT_PREFS.useNetIncome,
+    darkMode: typeof prefs.darkMode === 'boolean' ? prefs.darkMode : DEFAULT_PREFS.darkMode,
+    notifications: {
+      rateAlerts: Boolean(prefs.notifications?.rateAlerts ?? DEFAULT_PREFS.notifications.rateAlerts),
+      budgetAlerts: Boolean(prefs.notifications?.budgetAlerts ?? DEFAULT_PREFS.notifications.budgetAlerts),
+      weeklyDigest: Boolean(prefs.notifications?.weeklyDigest ?? DEFAULT_PREFS.notifications.weeklyDigest),
+    },
+  };
+
+  if (prefs.registeredLimits && typeof prefs.registeredLimits === 'object') {
+    const rl: NonNullable<UserPreferences['registeredLimits']> = {};
+    if (prefs.registeredLimits.tfsaRoom !== undefined) rl.tfsaRoom = clampStr(prefs.registeredLimits.tfsaRoom, 30);
+    if (prefs.registeredLimits.rrspRoom !== undefined) rl.rrspRoom = clampStr(prefs.registeredLimits.rrspRoom, 30);
+    if (prefs.registeredLimits.respRoom !== undefined) rl.respRoom = clampStr(prefs.registeredLimits.respRoom, 30);
+    if (prefs.registeredLimits.fhsaRoom !== undefined) rl.fhsaRoom = clampStr(prefs.registeredLimits.fhsaRoom, 30);
+    if (Object.keys(rl).length > 0) {
+      clean.registeredLimits = rl;
+    }
+  }
+
+  return clean;
+}
+
 function loadGuestItem<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
     return raw ? (JSON.parse(raw) as T) : fallback;
   } catch {
     return fallback;
+  }
+}
+
+function hasStoredGuestWorkspace(): boolean {
+  try {
+    return Boolean(
+      localStorage.getItem(STORAGE_KEYS.investments) ||
+        localStorage.getItem(STORAGE_KEYS.income) ||
+        localStorage.getItem(STORAGE_KEYS.mortgages) ||
+        localStorage.getItem(STORAGE_KEYS.debts) ||
+        localStorage.getItem(STORAGE_KEYS.creditCards) ||
+        localStorage.getItem(STORAGE_KEYS.transactions) ||
+        localStorage.getItem(STORAGE_KEYS.recurringBills)
+    );
+  } catch {
+    return false;
   }
 }
 
@@ -202,6 +510,7 @@ interface FinanceContextType {
   recurringBills: RecurringBillItem[];
   budgets: BudgetLimitItem[];
   goals: FinancialGoalItem[];
+  netWorthSnapshots: NetWorthSnapshotItem[];
   preferences: UserPreferences;
   loading: boolean;
   canadaRates: BocRatesSnapshot;
@@ -211,6 +520,9 @@ interface FinanceContextType {
   refreshCanadaRates: (forceRefresh?: boolean, customApiKey?: string) => Promise<void>;
   ratesApiKey: string;
   setRatesApiKey: (key: string) => void;
+  hasGuestDataToMigrate: boolean;
+  migrateGuestDataToCloud: () => Promise<{ itemCount: number }>;
+  dismissGuestMigration: () => void;
   // CRUD helpers
   addInvestment: (item: Omit<InvestmentItem, 'id'>) => Promise<void>;
   updateInvestment: (id: string, item: Omit<InvestmentItem, 'id'>) => Promise<void>;
@@ -240,6 +552,8 @@ interface FinanceContextType {
   addGoal: (goal: Omit<FinancialGoalItem, 'id'>) => Promise<void>;
   updateGoal: (id: string, goal: Omit<FinancialGoalItem, 'id'>) => Promise<void>;
   removeGoal: (id: string) => Promise<void>;
+  saveNetWorthSnapshot: (snap: NetWorthSnapshotItem) => Promise<void>;
+  removeNetWorthSnapshot: (monthKey: string) => Promise<void>;
   updatePreferences: (prefs: Partial<UserPreferences>) => void;
   resetGuestData: () => void;
   exportBackupData: () => string;
@@ -260,20 +574,15 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [recurringBills, setRecurringBills] = useState<RecurringBillItem[]>([]);
   const [budgets, setBudgets] = useState<BudgetLimitItem[]>(SAMPLE_BUDGETS);
   const [goals, setGoals] = useState<FinancialGoalItem[]>(DEFAULT_GOALS);
+  const [netWorthSnapshots, setNetWorthSnapshots] = useState<NetWorthSnapshotItem[]>([]);
   const [canadaRates, setCanadaRates] = useState<BocRatesSnapshot>(() => getFallbackBocRates());
   const [canadaRatesLoading, setCanadaRatesLoading] = useState<boolean>(false);
   const [rateShockBps, setRateShockBps] = useState<number>(0);
   const [ratesApiKey, setRatesApiKeyState] = useState<string>(() => getStoredRatesApiKey());
+  const [guestMigrationDismissed, setGuestMigrationDismissed] = useState<boolean>(false);
   const [preferences, setPreferences] = useState<UserPreferences>(() => {
     const loaded = loadGuestItem<Partial<UserPreferences>>(STORAGE_KEYS.preferences, DEFAULT_PREFS);
-    return {
-      ...DEFAULT_PREFS,
-      ...loaded,
-      notifications: {
-        ...DEFAULT_PREFS.notifications,
-        ...(loaded?.notifications || {}),
-      },
-    };
+    return sanitizePreferencesPayload(loaded);
   });
 
   const setRatesApiKey = useCallback((key: string) => {
@@ -325,18 +634,29 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setRecurringBills(loadGuestItem(STORAGE_KEYS.recurringBills, SAMPLE_RECURRING_BILLS as RecurringBillItem[]));
       setBudgets(loadGuestItem(STORAGE_KEYS.budgets, SAMPLE_BUDGETS));
       setGoals(loadGuestItem(STORAGE_KEYS.goals, DEFAULT_GOALS));
+      setNetWorthSnapshots(loadGuestItem(STORAGE_KEYS.netWorthSnapshots, []));
+      setPreferences(
+        sanitizePreferencesPayload(
+          loadGuestItem<Partial<UserPreferences>>(STORAGE_KEYS.preferences, DEFAULT_PREFS)
+        )
+      );
       setLoading(false);
       return;
     }
 
     const firestore = db;
     const unsubscribes: (() => void)[] = [];
+    setGuestMigrationDismissed(false);
 
     const handleSnapshotError = (label: string) => (err: unknown) => {
       console.warn(`[Firestore] Listener warning on "${label}":`, err);
     };
 
-    const subscribeCol = <T,>(colName: string, setter: React.Dispatch<React.SetStateAction<T[]>>, sortByDate = false) => {
+    const subscribeCol = <T,>(
+      colName: string,
+      setter: React.Dispatch<React.SetStateAction<T[]>>,
+      sortByDate = false
+    ) => {
       const q = query(collection(firestore, colName), where('userId', '==', user.uid));
       const unsub = onSnapshot(
         q,
@@ -363,7 +683,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const unsubBudgets = onSnapshot(
       doc(firestore, 'budgets', user.uid),
       (docSnap) => {
-        if (docSnap.exists() && docSnap.data().limits) {
+        if (docSnap.exists() && Array.isArray(docSnap.data().limits)) {
           setBudgets(docSnap.data().limits);
         } else {
           setBudgets(SAMPLE_BUDGETS);
@@ -376,7 +696,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const unsubGoals = onSnapshot(
       doc(firestore, 'goals', user.uid),
       (docSnap) => {
-        if (docSnap.exists() && docSnap.data().items) {
+        if (docSnap.exists() && Array.isArray(docSnap.data().items)) {
           setGoals(docSnap.data().items);
         } else {
           setGoals(DEFAULT_GOALS);
@@ -386,20 +706,33 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     );
     unsubscribes.push(unsubGoals);
 
+    const unsubSnapshots = onSnapshot(
+      doc(firestore, 'net_worth_snapshots', user.uid),
+      (docSnap) => {
+        if (docSnap.exists() && Array.isArray(docSnap.data().items)) {
+          setNetWorthSnapshots(docSnap.data().items);
+        } else {
+          setNetWorthSnapshots([]);
+        }
+      },
+      handleSnapshotError('net_worth_snapshots')
+    );
+    unsubscribes.push(unsubSnapshots);
+
     const unsubPrefs = onSnapshot(
       doc(firestore, 'user_preferences', user.uid),
       (docSnap) => {
         if (docSnap.exists()) {
           const remote = docSnap.data() as Partial<UserPreferences>;
-          setPreferences((prev) => ({
-            ...DEFAULT_PREFS,
-            ...prev,
-            ...remote,
-            notifications: {
-              ...DEFAULT_PREFS.notifications,
-              ...(remote?.notifications || prev.notifications),
-            },
-          }));
+          setPreferences(sanitizePreferencesPayload(remote));
+        } else {
+          // Avoid leaking previous guest/user localStorage prefs into a new cloud account
+          setPreferences(
+            sanitizePreferencesPayload({
+              ...DEFAULT_PREFS,
+              fullName: user.displayName || DEFAULT_PREFS.fullName,
+            })
+          );
         }
       },
       handleSnapshotError('user_preferences')
@@ -412,360 +745,532 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const isGuest = !user || user.isAnonymous || !db;
 
+  const hasGuestDataToMigrate = useMemo(() => {
+    if (isGuest || guestMigrationDismissed) return false;
+    return hasStoredGuestWorkspace();
+  }, [isGuest, guestMigrationDismissed]);
+
+  const dismissGuestMigration = useCallback(() => {
+    setGuestMigrationDismissed(true);
+  }, []);
+
   const genId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-  const addInvestment = useCallback(async (item: Omit<InvestmentItem, 'id'>) => {
-    if (isGuest) {
-      setInvestments((prev) => {
-        const next = [...prev, { ...item, id: genId() }];
-        localStorage.setItem(STORAGE_KEYS.investments, JSON.stringify(next));
-        return next;
-      });
-      return;
-    }
-    await addDoc(collection(db!, 'investments'), { ...item, userId: user!.uid, createdAt: new Date().toISOString() });
-  }, [isGuest, user]);
-
-  const updateInvestment = useCallback(async (id: string, item: Omit<InvestmentItem, 'id'>) => {
-    if (isGuest) {
-      setInvestments((prev) => {
-        const next = prev.map((i) => (i.id === id ? { ...item, id } : i));
-        localStorage.setItem(STORAGE_KEYS.investments, JSON.stringify(next));
-        return next;
-      });
-      return;
-    }
-    await updateDoc(doc(db!, 'investments', id), { ...item });
-  }, [isGuest]);
-
-  const removeInvestment = useCallback(async (id: string) => {
-    if (isGuest) {
-      setInvestments((prev) => {
-        const next = prev.filter((i) => i.id !== id);
-        localStorage.setItem(STORAGE_KEYS.investments, JSON.stringify(next));
-        return next;
-      });
-      return;
-    }
-    await deleteDoc(doc(db!, 'investments', id));
-  }, [isGuest]);
-
-  const addIncome = useCallback(async (item: Omit<IncomeItem, 'id'>) => {
-    if (isGuest) {
-      setIncome((prev) => {
-        const next = [...prev, { ...item, id: genId() }];
-        localStorage.setItem(STORAGE_KEYS.income, JSON.stringify(next));
-        return next;
-      });
-      return;
-    }
-    await addDoc(collection(db!, 'income_sources'), { ...item, userId: user!.uid, createdAt: new Date().toISOString() });
-  }, [isGuest, user]);
-
-  const updateIncome = useCallback(async (id: string, item: Omit<IncomeItem, 'id'>) => {
-    if (isGuest) {
-      setIncome((prev) => {
-        const next = prev.map((i) => (i.id === id ? { ...item, id } : i));
-        localStorage.setItem(STORAGE_KEYS.income, JSON.stringify(next));
-        return next;
-      });
-      return;
-    }
-    await updateDoc(doc(db!, 'income_sources', id), { ...item });
-  }, [isGuest]);
-
-  const removeIncome = useCallback(async (id: string) => {
-    if (isGuest) {
-      setIncome((prev) => {
-        const next = prev.filter((i) => i.id !== id);
-        localStorage.setItem(STORAGE_KEYS.income, JSON.stringify(next));
-        return next;
-      });
-      return;
-    }
-    await deleteDoc(doc(db!, 'income_sources', id));
-  }, [isGuest]);
-
-  const addCreditCard = useCallback(async (item: Omit<CreditCardItem, 'id'>) => {
-    if (isGuest) {
-      setCreditCards((prev) => {
-        const next = [...prev, { ...item, id: genId() }];
-        localStorage.setItem(STORAGE_KEYS.creditCards, JSON.stringify(next));
-        return next;
-      });
-      return;
-    }
-    await addDoc(collection(db!, 'credit_cards'), { ...item, userId: user!.uid, createdAt: new Date().toISOString() });
-  }, [isGuest, user]);
-
-  const updateCreditCard = useCallback(async (id: string, item: Omit<CreditCardItem, 'id'>) => {
-    if (isGuest) {
-      setCreditCards((prev) => {
-        const next = prev.map((i) => (i.id === id ? { ...item, id } : i));
-        localStorage.setItem(STORAGE_KEYS.creditCards, JSON.stringify(next));
-        return next;
-      });
-      return;
-    }
-    await updateDoc(doc(db!, 'credit_cards', id), { ...item });
-  }, [isGuest]);
-
-  const removeCreditCard = useCallback(async (id: string) => {
-    if (isGuest) {
-      setCreditCards((prev) => {
-        const next = prev.filter((i) => i.id !== id);
-        localStorage.setItem(STORAGE_KEYS.creditCards, JSON.stringify(next));
-        return next;
-      });
-      return;
-    }
-    await deleteDoc(doc(db!, 'credit_cards', id));
-  }, [isGuest]);
-
-  const addDebt = useCallback(async (item: Omit<DebtItem, 'id'>) => {
-    if (isGuest) {
-      setDebts((prev) => {
-        const next = [...prev, { ...item, id: genId() }];
-        localStorage.setItem(STORAGE_KEYS.debts, JSON.stringify(next));
-        return next;
-      });
-      return;
-    }
-    await addDoc(collection(db!, 'debts'), { ...item, userId: user!.uid, createdAt: new Date().toISOString() });
-  }, [isGuest, user]);
-
-  const updateDebt = useCallback(async (id: string, item: Omit<DebtItem, 'id'>) => {
-    if (isGuest) {
-      setDebts((prev) => {
-        const next = prev.map((i) => (i.id === id ? { ...item, id } : i));
-        localStorage.setItem(STORAGE_KEYS.debts, JSON.stringify(next));
-        return next;
-      });
-      return;
-    }
-    await updateDoc(doc(db!, 'debts', id), { ...item });
-  }, [isGuest]);
-
-  const removeDebt = useCallback(async (id: string) => {
-    if (isGuest) {
-      setDebts((prev) => {
-        const next = prev.filter((i) => i.id !== id);
-        localStorage.setItem(STORAGE_KEYS.debts, JSON.stringify(next));
-        return next;
-      });
-      return;
-    }
-    await deleteDoc(doc(db!, 'debts', id));
-  }, [isGuest]);
-
-  const addMortgage = useCallback(async (item: Omit<MortgageItem, 'id'>): Promise<MortgageItem> => {
-    if (isGuest) {
-      const created: MortgageItem = { ...item, id: genId() };
-      setMortgages((prev) => {
-        const next = [...prev, created];
-        localStorage.setItem(STORAGE_KEYS.mortgages, JSON.stringify(next));
-        return next;
-      });
-      return created;
-    }
-    const ref = await addDoc(collection(db!, 'mortgages'), { ...item, userId: user!.uid, createdAt: new Date().toISOString() });
-    return { ...item, id: ref.id };
-  }, [isGuest, user]);
-
-  const updateMortgage = useCallback(async (id: string, item: Omit<MortgageItem, 'id'>) => {
-    if (isGuest) {
-      setMortgages((prev) => {
-        const next = prev.map((i) => (i.id === id ? { ...item, id } : i));
-        localStorage.setItem(STORAGE_KEYS.mortgages, JSON.stringify(next));
-        return next;
-      });
-      return;
-    }
-    await updateDoc(doc(db!, 'mortgages', id), { ...item });
-  }, [isGuest]);
-
-  const removeMortgage = useCallback(async (id: string) => {
-    if (isGuest) {
-      setMortgages((prev) => {
-        const next = prev.filter((i) => i.id !== id);
-        localStorage.setItem(STORAGE_KEYS.mortgages, JSON.stringify(next));
-        return next;
-      });
-      return;
-    }
-    await deleteDoc(doc(db!, 'mortgages', id));
-  }, [isGuest]);
-
-  const addTransaction = useCallback(async (item: Omit<TransactionItem, 'id'>) => {
-    if (isGuest) {
-      setTransactions((prev) => {
-        const next = [{ ...item, id: genId() }, ...prev];
-        localStorage.setItem(STORAGE_KEYS.transactions, JSON.stringify(next));
-        return next;
-      });
-      return;
-    }
-    await addDoc(collection(db!, 'transactions'), { ...item, userId: user!.uid, createdAt: new Date().toISOString() });
-  }, [isGuest, user]);
-
-  const updateTransaction = useCallback(async (id: string, item: Omit<TransactionItem, 'id'>) => {
-    if (isGuest) {
-      setTransactions((prev) => {
-        const next = prev.map((i) => (i.id === id ? { ...item, id } : i));
-        localStorage.setItem(STORAGE_KEYS.transactions, JSON.stringify(next));
-        return next;
-      });
-      return;
-    }
-    await updateDoc(doc(db!, 'transactions', id), { ...item });
-  }, [isGuest]);
-
-  const addTransactionsBulk = useCallback(async (items: Omit<TransactionItem, 'id'>[]) => {
-    if (isGuest) {
-      setTransactions((prev) => {
-        const created = items.map((item) => ({ ...item, id: genId() }));
-        const next = [...created, ...prev];
-        localStorage.setItem(STORAGE_KEYS.transactions, JSON.stringify(next));
-        return next;
-      });
-      return;
-    }
-    await Promise.all(
-      items.map((tx) =>
-        addDoc(collection(db!, 'transactions'), {
-          ...tx,
-          amount: tx.amount.toString(),
-          userId: user!.uid,
-          createdAt: new Date().toISOString(),
-        })
-      )
-    );
-  }, [isGuest, user]);
-
-  const removeTransaction = useCallback(async (id: string) => {
-    if (isGuest) {
-      setTransactions((prev) => {
-        const next = prev.filter((i) => i.id !== id);
-        localStorage.setItem(STORAGE_KEYS.transactions, JSON.stringify(next));
-        return next;
-      });
-      return;
-    }
-    await deleteDoc(doc(db!, 'transactions', id));
-  }, [isGuest]);
-
-  const addRecurringBill = useCallback(async (item: Omit<RecurringBillItem, 'id'>) => {
-    if (isGuest) {
-      setRecurringBills((prev) => {
-        const next = [...prev, { ...item, id: genId() }];
-        localStorage.setItem(STORAGE_KEYS.recurringBills, JSON.stringify(next));
-        return next;
-      });
-      return;
-    }
-    await addDoc(collection(db!, 'recurring_bills'), { ...item, userId: user!.uid, createdAt: new Date().toISOString() });
-  }, [isGuest, user]);
-
-  const updateRecurringBill = useCallback(async (id: string, item: Omit<RecurringBillItem, 'id'>) => {
-    if (isGuest) {
-      setRecurringBills((prev) => {
-        const next = prev.map((i) => (i.id === id ? { ...item, id } : i));
-        localStorage.setItem(STORAGE_KEYS.recurringBills, JSON.stringify(next));
-        return next;
-      });
-      return;
-    }
-    await updateDoc(doc(db!, 'recurring_bills', id), { ...item });
-  }, [isGuest]);
-
-  const removeRecurringBill = useCallback(async (id: string) => {
-    if (isGuest) {
-      setRecurringBills((prev) => {
-        const next = prev.filter((i) => i.id !== id);
-        localStorage.setItem(STORAGE_KEYS.recurringBills, JSON.stringify(next));
-        return next;
-      });
-      return;
-    }
-    await deleteDoc(doc(db!, 'recurring_bills', id));
-  }, [isGuest]);
-
-  const updateBudgetLimit = useCallback(async (category: string, limit: string) => {
-    const exists = budgets.some((b) => b.category === category);
-    const next = exists
-      ? budgets.map((b) => (b.category === category ? { ...b, limit } : b))
-      : [...budgets, { category, limit }];
-    setBudgets(next);
-    if (isGuest) {
-      localStorage.setItem(STORAGE_KEYS.budgets, JSON.stringify(next));
-    } else {
-      await setDoc(doc(db!, 'budgets', user!.uid), { limits: next }, { merge: true });
-    }
-  }, [budgets, isGuest, user]);
-
-  const addBudgetCategory = useCallback(async (category: string, limit: string) => {
-    const trimmed = category.trim();
-    if (!trimmed) return;
-    await updateBudgetLimit(trimmed, limit);
-  }, [updateBudgetLimit]);
-
-  const removeBudgetCategory = useCallback(async (category: string) => {
-    const next = budgets.filter((b) => b.category !== category);
-    setBudgets(next);
-    if (isGuest) {
-      localStorage.setItem(STORAGE_KEYS.budgets, JSON.stringify(next));
-    } else {
-      await setDoc(doc(db!, 'budgets', user!.uid), { limits: next }, { merge: true });
-    }
-  }, [budgets, isGuest, user]);
-
-  const addGoal = useCallback(async (goal: Omit<FinancialGoalItem, 'id'>) => {
-    const next = [...goals, { ...goal, id: genId() }];
-    setGoals(next);
-    if (isGuest) {
-      localStorage.setItem(STORAGE_KEYS.goals, JSON.stringify(next));
-    } else {
-      await setDoc(doc(db!, 'goals', user!.uid), { items: next }, { merge: true });
-    }
-  }, [goals, isGuest, user]);
-
-  const updateGoal = useCallback(async (id: string, goal: Omit<FinancialGoalItem, 'id'>) => {
-    const next = goals.map((g) => (g.id === id ? { ...goal, id } : g));
-    setGoals(next);
-    if (isGuest) {
-      localStorage.setItem(STORAGE_KEYS.goals, JSON.stringify(next));
-    } else {
-      await setDoc(doc(db!, 'goals', user!.uid), { items: next }, { merge: true });
-    }
-  }, [goals, isGuest, user]);
-
-  const removeGoal = useCallback(async (id: string) => {
-    const next = goals.filter((g) => g.id !== id);
-    setGoals(next);
-    if (isGuest) {
-      localStorage.setItem(STORAGE_KEYS.goals, JSON.stringify(next));
-    } else {
-      await setDoc(doc(db!, 'goals', user!.uid), { items: next }, { merge: true });
-    }
-  }, [goals, isGuest, user]);
-
-  const updatePreferences = useCallback((partial: Partial<UserPreferences>) => {
-    setPreferences((prev) => {
-      const next = {
-        ...prev,
-        ...partial,
-        notifications: {
-          ...prev.notifications,
-          ...(partial.notifications || {}),
-        },
-      };
-      localStorage.setItem(STORAGE_KEYS.preferences, JSON.stringify(next));
-      if (!isGuest && db && user) {
-        void setDoc(doc(db, 'user_preferences', user.uid), next, { merge: true });
+  const addInvestment = useCallback(
+    async (item: Omit<InvestmentItem, 'id'>) => {
+      const cleanLocal = stripUndefinedDeep(item);
+      if (isGuest) {
+        setInvestments((prev) => {
+          const next = [...prev, { ...cleanLocal, id: genId() }];
+          localStorage.setItem(STORAGE_KEYS.investments, JSON.stringify(next));
+          return next;
+        });
+        return;
       }
-      return next;
-    });
-  }, [isGuest, user]);
+      await addDoc(collection(db!, 'investments'), {
+        ...sanitizeInvestmentPayload(item, false),
+        userId: user!.uid,
+        createdAt: new Date().toISOString(),
+      });
+    },
+    [isGuest, user]
+  );
+
+  const updateInvestment = useCallback(
+    async (id: string, item: Omit<InvestmentItem, 'id'>) => {
+      const cleanLocal = stripUndefinedDeep(item);
+      if (isGuest) {
+        setInvestments((prev) => {
+          const next = prev.map((i) => (i.id === id ? { ...cleanLocal, id } : i));
+          localStorage.setItem(STORAGE_KEYS.investments, JSON.stringify(next));
+          return next;
+        });
+        return;
+      }
+      await updateDoc(doc(db!, 'investments', id), sanitizeInvestmentPayload(item, true));
+    },
+    [isGuest]
+  );
+
+  const removeInvestment = useCallback(
+    async (id: string) => {
+      if (isGuest) {
+        setInvestments((prev) => {
+          const next = prev.filter((i) => i.id !== id);
+          localStorage.setItem(STORAGE_KEYS.investments, JSON.stringify(next));
+          return next;
+        });
+        return;
+      }
+      await deleteDoc(doc(db!, 'investments', id));
+    },
+    [isGuest]
+  );
+
+  const addIncome = useCallback(
+    async (item: Omit<IncomeItem, 'id'>) => {
+      if (isGuest) {
+        setIncome((prev) => {
+          const next = [...prev, { ...stripUndefinedDeep(item), id: genId() }];
+          localStorage.setItem(STORAGE_KEYS.income, JSON.stringify(next));
+          return next;
+        });
+        return;
+      }
+      await addDoc(collection(db!, 'income_sources'), {
+        ...sanitizeIncomePayload(item, false),
+        userId: user!.uid,
+        createdAt: new Date().toISOString(),
+      });
+    },
+    [isGuest, user]
+  );
+
+  const updateIncome = useCallback(
+    async (id: string, item: Omit<IncomeItem, 'id'>) => {
+      if (isGuest) {
+        setIncome((prev) => {
+          const next = prev.map((i) => (i.id === id ? { ...stripUndefinedDeep(item), id } : i));
+          localStorage.setItem(STORAGE_KEYS.income, JSON.stringify(next));
+          return next;
+        });
+        return;
+      }
+      await updateDoc(doc(db!, 'income_sources', id), sanitizeIncomePayload(item, true));
+    },
+    [isGuest]
+  );
+
+  const removeIncome = useCallback(
+    async (id: string) => {
+      if (isGuest) {
+        setIncome((prev) => {
+          const next = prev.filter((i) => i.id !== id);
+          localStorage.setItem(STORAGE_KEYS.income, JSON.stringify(next));
+          return next;
+        });
+        return;
+      }
+      await deleteDoc(doc(db!, 'income_sources', id));
+    },
+    [isGuest]
+  );
+
+  const addCreditCard = useCallback(
+    async (item: Omit<CreditCardItem, 'id'>) => {
+      if (isGuest) {
+        setCreditCards((prev) => {
+          const next = [...prev, { ...stripUndefinedDeep(item), id: genId() }];
+          localStorage.setItem(STORAGE_KEYS.creditCards, JSON.stringify(next));
+          return next;
+        });
+        return;
+      }
+      await addDoc(collection(db!, 'credit_cards'), {
+        ...sanitizeCreditCardPayload(item),
+        userId: user!.uid,
+        createdAt: new Date().toISOString(),
+      });
+    },
+    [isGuest, user]
+  );
+
+  const updateCreditCard = useCallback(
+    async (id: string, item: Omit<CreditCardItem, 'id'>) => {
+      if (isGuest) {
+        setCreditCards((prev) => {
+          const next = prev.map((i) => (i.id === id ? { ...stripUndefinedDeep(item), id } : i));
+          localStorage.setItem(STORAGE_KEYS.creditCards, JSON.stringify(next));
+          return next;
+        });
+        return;
+      }
+      await updateDoc(doc(db!, 'credit_cards', id), sanitizeCreditCardPayload(item));
+    },
+    [isGuest]
+  );
+
+  const removeCreditCard = useCallback(
+    async (id: string) => {
+      if (isGuest) {
+        setCreditCards((prev) => {
+          const next = prev.filter((i) => i.id !== id);
+          localStorage.setItem(STORAGE_KEYS.creditCards, JSON.stringify(next));
+          return next;
+        });
+        return;
+      }
+      await deleteDoc(doc(db!, 'credit_cards', id));
+    },
+    [isGuest]
+  );
+
+  const addDebt = useCallback(
+    async (item: Omit<DebtItem, 'id'>) => {
+      if (isGuest) {
+        setDebts((prev) => {
+          const next = [...prev, { ...stripUndefinedDeep(item), id: genId() }];
+          localStorage.setItem(STORAGE_KEYS.debts, JSON.stringify(next));
+          return next;
+        });
+        return;
+      }
+      await addDoc(collection(db!, 'debts'), {
+        ...sanitizeDebtPayload(item, false),
+        userId: user!.uid,
+        createdAt: new Date().toISOString(),
+      });
+    },
+    [isGuest, user]
+  );
+
+  const updateDebt = useCallback(
+    async (id: string, item: Omit<DebtItem, 'id'>) => {
+      if (isGuest) {
+        setDebts((prev) => {
+          const next = prev.map((i) => (i.id === id ? { ...stripUndefinedDeep(item), id } : i));
+          localStorage.setItem(STORAGE_KEYS.debts, JSON.stringify(next));
+          return next;
+        });
+        return;
+      }
+      await updateDoc(doc(db!, 'debts', id), sanitizeDebtPayload(item, true));
+    },
+    [isGuest]
+  );
+
+  const removeDebt = useCallback(
+    async (id: string) => {
+      if (isGuest) {
+        setDebts((prev) => {
+          const next = prev.filter((i) => i.id !== id);
+          localStorage.setItem(STORAGE_KEYS.debts, JSON.stringify(next));
+          return next;
+        });
+        return;
+      }
+      await deleteDoc(doc(db!, 'debts', id));
+    },
+    [isGuest]
+  );
+
+  const addMortgage = useCallback(
+    async (item: Omit<MortgageItem, 'id'>): Promise<MortgageItem> => {
+      if (isGuest) {
+        const created: MortgageItem = { ...stripUndefinedDeep(item), id: genId() };
+        setMortgages((prev) => {
+          const next = [...prev, created];
+          localStorage.setItem(STORAGE_KEYS.mortgages, JSON.stringify(next));
+          return next;
+        });
+        return created;
+      }
+      const ref = await addDoc(collection(db!, 'mortgages'), {
+        ...sanitizeMortgagePayload(item, false),
+        userId: user!.uid,
+        createdAt: new Date().toISOString(),
+      });
+      return { ...item, id: ref.id };
+    },
+    [isGuest, user]
+  );
+
+  const updateMortgage = useCallback(
+    async (id: string, item: Omit<MortgageItem, 'id'>) => {
+      if (isGuest) {
+        setMortgages((prev) => {
+          const next = prev.map((i) => (i.id === id ? { ...stripUndefinedDeep(item), id } : i));
+          localStorage.setItem(STORAGE_KEYS.mortgages, JSON.stringify(next));
+          return next;
+        });
+        return;
+      }
+      await updateDoc(doc(db!, 'mortgages', id), sanitizeMortgagePayload(item, true));
+    },
+    [isGuest]
+  );
+
+  const removeMortgage = useCallback(
+    async (id: string) => {
+      if (isGuest) {
+        setMortgages((prev) => {
+          const next = prev.filter((i) => i.id !== id);
+          localStorage.setItem(STORAGE_KEYS.mortgages, JSON.stringify(next));
+          return next;
+        });
+        return;
+      }
+      await deleteDoc(doc(db!, 'mortgages', id));
+    },
+    [isGuest]
+  );
+
+  const addTransaction = useCallback(
+    async (item: Omit<TransactionItem, 'id'>) => {
+      const clean = sanitizeTransactionPayload(item) as Omit<TransactionItem, 'id'>;
+      if (isGuest) {
+        setTransactions((prev) => {
+          const next = [{ ...clean, id: genId() }, ...prev];
+          localStorage.setItem(STORAGE_KEYS.transactions, JSON.stringify(next));
+          return next;
+        });
+        return;
+      }
+      await addDoc(collection(db!, 'transactions'), {
+        ...clean,
+        userId: user!.uid,
+        createdAt: new Date().toISOString(),
+      });
+    },
+    [isGuest, user]
+  );
+
+  const updateTransaction = useCallback(
+    async (id: string, item: Omit<TransactionItem, 'id'>) => {
+      const clean = sanitizeTransactionPayload(item) as Omit<TransactionItem, 'id'>;
+      if (isGuest) {
+        setTransactions((prev) => {
+          const next = prev.map((i) => (i.id === id ? { ...clean, id } : i));
+          localStorage.setItem(STORAGE_KEYS.transactions, JSON.stringify(next));
+          return next;
+        });
+        return;
+      }
+      await updateDoc(doc(db!, 'transactions', id), clean);
+    },
+    [isGuest]
+  );
+
+  const addTransactionsBulk = useCallback(
+    async (items: Omit<TransactionItem, 'id'>[]) => {
+      if (!items.length) return;
+      const sanitized = items.map((tx) => sanitizeTransactionPayload(tx) as Omit<TransactionItem, 'id'>);
+      if (isGuest) {
+        setTransactions((prev) => {
+          const created = sanitized.map((item) => ({ ...item, id: genId() }));
+          const next = [...created, ...prev];
+          localStorage.setItem(STORAGE_KEYS.transactions, JSON.stringify(next));
+          return next;
+        });
+        return;
+      }
+      const nowIso = new Date().toISOString();
+      const CHUNK_SIZE = 450;
+      for (let i = 0; i < sanitized.length; i += CHUNK_SIZE) {
+        const batch = writeBatch(db!);
+        for (const tx of sanitized.slice(i, i + CHUNK_SIZE)) {
+          const ref = doc(collection(db!, 'transactions'));
+          batch.set(ref, {
+            ...tx,
+            userId: user!.uid,
+            createdAt: nowIso,
+          });
+        }
+        await batch.commit();
+      }
+    },
+    [isGuest, user]
+  );
+
+  const removeTransaction = useCallback(
+    async (id: string) => {
+      if (isGuest) {
+        setTransactions((prev) => {
+          const next = prev.filter((i) => i.id !== id);
+          localStorage.setItem(STORAGE_KEYS.transactions, JSON.stringify(next));
+          return next;
+        });
+        return;
+      }
+      await deleteDoc(doc(db!, 'transactions', id));
+    },
+    [isGuest]
+  );
+
+  const addRecurringBill = useCallback(
+    async (item: Omit<RecurringBillItem, 'id'>) => {
+      if (isGuest) {
+        setRecurringBills((prev) => {
+          const next = [...prev, { ...stripUndefinedDeep(item), id: genId() }];
+          localStorage.setItem(STORAGE_KEYS.recurringBills, JSON.stringify(next));
+          return next;
+        });
+        return;
+      }
+      await addDoc(collection(db!, 'recurring_bills'), {
+        ...sanitizeRecurringBillPayload(item, false),
+        userId: user!.uid,
+        createdAt: new Date().toISOString(),
+      });
+    },
+    [isGuest, user]
+  );
+
+  const updateRecurringBill = useCallback(
+    async (id: string, item: Omit<RecurringBillItem, 'id'>) => {
+      if (isGuest) {
+        setRecurringBills((prev) => {
+          const next = prev.map((i) => (i.id === id ? { ...stripUndefinedDeep(item), id } : i));
+          localStorage.setItem(STORAGE_KEYS.recurringBills, JSON.stringify(next));
+          return next;
+        });
+        return;
+      }
+      await updateDoc(doc(db!, 'recurring_bills', id), sanitizeRecurringBillPayload(item, true));
+    },
+    [isGuest]
+  );
+
+  const removeRecurringBill = useCallback(
+    async (id: string) => {
+      if (isGuest) {
+        setRecurringBills((prev) => {
+          const next = prev.filter((i) => i.id !== id);
+          localStorage.setItem(STORAGE_KEYS.recurringBills, JSON.stringify(next));
+          return next;
+        });
+        return;
+      }
+      await deleteDoc(doc(db!, 'recurring_bills', id));
+    },
+    [isGuest]
+  );
+
+  const updateBudgetLimit = useCallback(
+    async (category: string, limit: string) => {
+      const cleanCat = clampReqStr(category, 100, 'Other');
+      const cleanLimit = clampReqStr(limit, 30, '0');
+      const exists = budgets.some((b) => b.category === cleanCat);
+      const next = exists
+        ? budgets.map((b) => (b.category === cleanCat ? { ...b, limit: cleanLimit } : b))
+        : [...budgets, { category: cleanCat, limit: cleanLimit }];
+      setBudgets(next);
+      if (isGuest) {
+        localStorage.setItem(STORAGE_KEYS.budgets, JSON.stringify(next));
+      } else {
+        await setDoc(doc(db!, 'budgets', user!.uid), { limits: next.slice(0, 200) });
+      }
+    },
+    [budgets, isGuest, user]
+  );
+
+  const addBudgetCategory = useCallback(
+    async (category: string, limit: string) => {
+      const trimmed = category.trim();
+      if (!trimmed) return;
+      await updateBudgetLimit(trimmed, limit);
+    },
+    [updateBudgetLimit]
+  );
+
+  const removeBudgetCategory = useCallback(
+    async (category: string) => {
+      const next = budgets.filter((b) => b.category !== category);
+      setBudgets(next);
+      if (isGuest) {
+        localStorage.setItem(STORAGE_KEYS.budgets, JSON.stringify(next));
+      } else {
+        await setDoc(doc(db!, 'budgets', user!.uid), { limits: next.slice(0, 200) });
+      }
+    },
+    [budgets, isGuest, user]
+  );
+
+  const addGoal = useCallback(
+    async (goal: Omit<FinancialGoalItem, 'id'>) => {
+      const next = [...goals, { ...stripUndefinedDeep(goal), id: genId() }].slice(0, 100);
+      setGoals(next);
+      if (isGuest) {
+        localStorage.setItem(STORAGE_KEYS.goals, JSON.stringify(next));
+      } else {
+        await setDoc(doc(db!, 'goals', user!.uid), { items: next });
+      }
+    },
+    [goals, isGuest, user]
+  );
+
+  const updateGoal = useCallback(
+    async (id: string, goal: Omit<FinancialGoalItem, 'id'>) => {
+      const next = goals.map((g) => (g.id === id ? { ...stripUndefinedDeep(goal), id } : g)).slice(0, 100);
+      setGoals(next);
+      if (isGuest) {
+        localStorage.setItem(STORAGE_KEYS.goals, JSON.stringify(next));
+      } else {
+        await setDoc(doc(db!, 'goals', user!.uid), { items: next });
+      }
+    },
+    [goals, isGuest, user]
+  );
+
+  const removeGoal = useCallback(
+    async (id: string) => {
+      const next = goals.filter((g) => g.id !== id);
+      setGoals(next);
+      if (isGuest) {
+        localStorage.setItem(STORAGE_KEYS.goals, JSON.stringify(next));
+      } else {
+        await setDoc(doc(db!, 'goals', user!.uid), { items: next });
+      }
+    },
+    [goals, isGuest, user]
+  );
+
+  const saveNetWorthSnapshot = useCallback(
+    async (snap: NetWorthSnapshotItem) => {
+      const cleanSnap = stripUndefinedDeep(snap);
+      const filtered = netWorthSnapshots.filter((s) => s.monthKey !== cleanSnap.monthKey);
+      const next = [...filtered, cleanSnap]
+        .sort((a, b) => a.monthKey.localeCompare(b.monthKey))
+        .slice(-240);
+      setNetWorthSnapshots(next);
+      if (isGuest) {
+        localStorage.setItem(STORAGE_KEYS.netWorthSnapshots, JSON.stringify(next));
+      } else {
+        await setDoc(doc(db!, 'net_worth_snapshots', user!.uid), { items: next });
+      }
+    },
+    [netWorthSnapshots, isGuest, user]
+  );
+
+  const removeNetWorthSnapshot = useCallback(
+    async (monthKey: string) => {
+      const next = netWorthSnapshots.filter((s) => s.monthKey !== monthKey);
+      setNetWorthSnapshots(next);
+      if (isGuest) {
+        localStorage.setItem(STORAGE_KEYS.netWorthSnapshots, JSON.stringify(next));
+      } else {
+        await setDoc(doc(db!, 'net_worth_snapshots', user!.uid), { items: next });
+      }
+    },
+    [netWorthSnapshots, isGuest, user]
+  );
+
+  const updatePreferences = useCallback(
+    (partial: Partial<UserPreferences>) => {
+      setPreferences((prev) => {
+        const merged = sanitizePreferencesPayload({
+          ...prev,
+          ...partial,
+          notifications: {
+            ...prev.notifications,
+            ...(partial.notifications || {}),
+          },
+          registeredLimits: partial.registeredLimits
+            ? { ...(prev.registeredLimits || {}), ...partial.registeredLimits }
+            : prev.registeredLimits,
+        });
+        if (isGuest) {
+          localStorage.setItem(STORAGE_KEYS.preferences, JSON.stringify(merged));
+        } else if (db && user) {
+          void setDoc(doc(db, 'user_preferences', user.uid), merged).catch((err) => {
+            console.warn('[Firestore] Failed to save user_preferences:', err);
+          });
+        }
+        return merged;
+      });
+    },
+    [isGuest, user]
+  );
 
   const resetGuestData = useCallback(() => {
     Object.values(STORAGE_KEYS).forEach((k) => {
@@ -781,11 +1286,12 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setRecurringBills(SAMPLE_RECURRING_BILLS as RecurringBillItem[]);
     setBudgets(SAMPLE_BUDGETS);
     setGoals(DEFAULT_GOALS);
+    setNetWorthSnapshots([]);
   }, []);
 
   const exportBackupData = useCallback((): string => {
     const payload = {
-      version: 2,
+      version: 3,
       exportedAt: new Date().toISOString(),
       householdName: preferences.householdName,
       currency: preferences.currency,
@@ -799,9 +1305,22 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       investments,
       budgets,
       goals,
+      netWorthSnapshots,
     };
     return JSON.stringify(payload, null, 2);
-  }, [preferences, income, mortgages, recurringBills, transactions, debts, creditCards, investments, budgets, goals]);
+  }, [
+    preferences,
+    income,
+    mortgages,
+    recurringBills,
+    transactions,
+    debts,
+    creditCards,
+    investments,
+    budgets,
+    goals,
+    netWorthSnapshots,
+  ]);
 
   const importBackupData = useCallback(
     async (jsonText: string): Promise<{ itemCount: number }> => {
@@ -815,7 +1334,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         return arr.map((item: any) => ({ ...item, id: String(item?.id || genId()) }));
       };
 
-      const nextPrefs: UserPreferences = {
+      const nextPrefs = sanitizePreferencesPayload({
         ...DEFAULT_PREFS,
         ...(parsed.preferences || {}),
         householdName: parsed.preferences?.householdName || parsed.householdName || preferences.householdName,
@@ -824,7 +1343,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
           ...DEFAULT_PREFS.notifications,
           ...(parsed.preferences?.notifications || {}),
         },
-      };
+      });
 
       const nextIncome = withIds<IncomeItem>(parsed.income, income);
       const nextMortgages = withIds<MortgageItem>(parsed.mortgages, mortgages);
@@ -833,13 +1352,17 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const nextDebts = withIds<DebtItem>(parsed.debts, debts);
       const nextCards = withIds<CreditCardItem>(parsed.creditCards, creditCards);
       const nextInv = withIds<InvestmentItem>(parsed.investments, investments);
-      const nextBudgets: BudgetLimitItem[] = Array.isArray(parsed.budgets) ? parsed.budgets : budgets;
-      const nextGoals = withIds<FinancialGoalItem>(parsed.goals, goals);
-
-      setPreferences(nextPrefs);
-      localStorage.setItem(STORAGE_KEYS.preferences, JSON.stringify(nextPrefs));
+      const nextBudgets: BudgetLimitItem[] = Array.isArray(parsed.budgets)
+        ? parsed.budgets.slice(0, 200)
+        : budgets;
+      const nextGoals = withIds<FinancialGoalItem>(parsed.goals, goals).slice(0, 100);
+      const nextSnapshots: NetWorthSnapshotItem[] = Array.isArray(parsed.netWorthSnapshots)
+        ? parsed.netWorthSnapshots.slice(-240)
+        : netWorthSnapshots;
 
       if (isGuest) {
+        setPreferences(nextPrefs);
+        localStorage.setItem(STORAGE_KEYS.preferences, JSON.stringify(nextPrefs));
         setIncome(nextIncome);
         setMortgages(nextMortgages);
         setRecurringBills(nextBills);
@@ -849,6 +1372,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setInvestments(nextInv);
         setBudgets(nextBudgets);
         setGoals(nextGoals);
+        setNetWorthSnapshots(nextSnapshots);
 
         localStorage.setItem(STORAGE_KEYS.income, JSON.stringify(nextIncome));
         localStorage.setItem(STORAGE_KEYS.mortgages, JSON.stringify(nextMortgages));
@@ -859,33 +1383,59 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         localStorage.setItem(STORAGE_KEYS.investments, JSON.stringify(nextInv));
         localStorage.setItem(STORAGE_KEYS.budgets, JSON.stringify(nextBudgets));
         localStorage.setItem(STORAGE_KEYS.goals, JSON.stringify(nextGoals));
+        localStorage.setItem(STORAGE_KEYS.netWorthSnapshots, JSON.stringify(nextSnapshots));
       } else if (db && user) {
-        const replaceCol = async (colName: string, items: any[]) => {
+        const nowIso = new Date().toISOString();
+
+        // Safe non-destructive cloud replacement:
+        // 1. Read existing doc IDs
+        // 2. Write sanitized new docs in chunked batches FIRST
+        // 3. Delete old doc IDs only AFTER all new writes succeed
+        const replaceColSafely = async (
+          colName: string,
+          items: any[],
+          sanitizer: (raw: any) => Record<string, unknown>
+        ) => {
           const existing = await getDocs(query(collection(db!, colName), where('userId', '==', user.uid)));
-          await Promise.all(existing.docs.map((d) => deleteDoc(doc(db!, colName, d.id))));
-          await Promise.all(
-            items.map(({ id: _id, liveBalanceToday: _lb, equityToday: _eq, ...rest }) =>
-              addDoc(collection(db!, colName), {
-                ...rest,
-                userId: user.uid,
-                createdAt: new Date().toISOString(),
-              })
-            )
-          );
+          const oldDocRefs = existing.docs.map((d) => doc(db!, colName, d.id));
+          const sanitizedItems = items.map((item) => ({
+            ...sanitizer(item),
+            userId: user.uid,
+            createdAt: nowIso,
+          }));
+
+          const CHUNK = 400;
+          for (let i = 0; i < sanitizedItems.length; i += CHUNK) {
+            const batch = writeBatch(db!);
+            for (const payload of sanitizedItems.slice(i, i + CHUNK)) {
+              batch.set(doc(collection(db!, colName)), payload);
+            }
+            await batch.commit();
+          }
+
+          for (let i = 0; i < oldDocRefs.length; i += CHUNK) {
+            const batch = writeBatch(db!);
+            for (const oldRef of oldDocRefs.slice(i, i + CHUNK)) {
+              batch.delete(oldRef);
+            }
+            await batch.commit();
+          }
         };
 
         await Promise.all([
-          replaceCol('income_sources', nextIncome),
-          replaceCol('mortgages', nextMortgages),
-          replaceCol('recurring_bills', nextBills),
-          replaceCol('transactions', nextTx),
-          replaceCol('debts', nextDebts),
-          replaceCol('credit_cards', nextCards),
-          replaceCol('investments', nextInv),
-          setDoc(doc(db, 'budgets', user.uid), { limits: nextBudgets }, { merge: true }),
-          setDoc(doc(db, 'goals', user.uid), { items: nextGoals }, { merge: true }),
-          setDoc(doc(db, 'user_preferences', user.uid), nextPrefs, { merge: true }),
+          replaceColSafely('income_sources', nextIncome, (x) => sanitizeIncomePayload(x, false)),
+          replaceColSafely('mortgages', nextMortgages, (x) => sanitizeMortgagePayload(x, false)),
+          replaceColSafely('recurring_bills', nextBills, (x) => sanitizeRecurringBillPayload(x, false)),
+          replaceColSafely('transactions', nextTx, (x) => sanitizeTransactionPayload(x)),
+          replaceColSafely('debts', nextDebts, (x) => sanitizeDebtPayload(x, false)),
+          replaceColSafely('credit_cards', nextCards, (x) => sanitizeCreditCardPayload(x)),
+          replaceColSafely('investments', nextInv, (x) => sanitizeInvestmentPayload(x, false)),
+          setDoc(doc(db, 'budgets', user.uid), { limits: nextBudgets }),
+          setDoc(doc(db, 'goals', user.uid), { items: nextGoals }),
+          setDoc(doc(db, 'net_worth_snapshots', user.uid), { items: nextSnapshots }),
+          setDoc(doc(db, 'user_preferences', user.uid), nextPrefs),
         ]);
+        setPreferences(nextPrefs);
       }
 
       const itemCount =
@@ -911,8 +1461,36 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
       investments,
       budgets,
       goals,
+      netWorthSnapshots,
     ]
   );
+
+  const migrateGuestDataToCloud = useCallback(async (): Promise<{ itemCount: number }> => {
+    if (isGuest || !db || !user) {
+      throw new Error('Sign in with a cloud account before migrating guest data.');
+    }
+    const guestPayload = {
+      version: 3,
+      preferences: loadGuestItem<Partial<UserPreferences>>(STORAGE_KEYS.preferences, DEFAULT_PREFS),
+      income: loadGuestItem<IncomeItem[]>(STORAGE_KEYS.income, SAMPLE_INCOME),
+      mortgages: loadGuestItem<MortgageItem[]>(STORAGE_KEYS.mortgages, SAMPLE_MORTGAGES as MortgageItem[]),
+      recurringBills: loadGuestItem<RecurringBillItem[]>(STORAGE_KEYS.recurringBills, SAMPLE_RECURRING_BILLS as RecurringBillItem[]),
+      transactions: loadGuestItem<TransactionItem[]>(STORAGE_KEYS.transactions, SAMPLE_TRANSACTIONS),
+      debts: loadGuestItem<DebtItem[]>(STORAGE_KEYS.debts, SAMPLE_DEBTS),
+      creditCards: loadGuestItem<CreditCardItem[]>(STORAGE_KEYS.creditCards, SAMPLE_CREDIT_CARDS),
+      investments: loadGuestItem<InvestmentItem[]>(STORAGE_KEYS.investments, SAMPLE_INVESTMENTS as InvestmentItem[]),
+      budgets: loadGuestItem<BudgetLimitItem[]>(STORAGE_KEYS.budgets, SAMPLE_BUDGETS),
+      goals: loadGuestItem<FinancialGoalItem[]>(STORAGE_KEYS.goals, DEFAULT_GOALS),
+      netWorthSnapshots: loadGuestItem<NetWorthSnapshotItem[]>(STORAGE_KEYS.netWorthSnapshots, []),
+    };
+    const res = await importBackupData(JSON.stringify(guestPayload));
+    // Clear guest localStorage copies after successful cloud upload
+    Object.values(STORAGE_KEYS).forEach((k) => {
+      if (k !== STORAGE_KEYS.preferences) localStorage.removeItem(k);
+    });
+    setGuestMigrationDismissed(true);
+    return res;
+  }, [isGuest, user, importBackupData]);
 
   return (
     <FinanceContext.Provider
@@ -926,6 +1504,7 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         recurringBills,
         budgets,
         goals,
+        netWorthSnapshots,
         preferences,
         loading,
         canadaRates,
@@ -935,6 +1514,9 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         refreshCanadaRates,
         ratesApiKey,
         setRatesApiKey,
+        hasGuestDataToMigrate,
+        migrateGuestDataToCloud,
+        dismissGuestMigration,
         addInvestment,
         updateInvestment,
         removeInvestment,
@@ -963,6 +1545,8 @@ export const FinanceProvider: React.FC<{ children: React.ReactNode }> = ({ child
         addGoal,
         updateGoal,
         removeGoal,
+        saveNetWorthSnapshot,
+        removeNetWorthSnapshot,
         updatePreferences,
         resetGuestData,
         exportBackupData,

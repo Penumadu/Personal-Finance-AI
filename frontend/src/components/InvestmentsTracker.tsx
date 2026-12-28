@@ -48,7 +48,7 @@ import {
   BentoDotSliderRow,
 } from './ui/BentoPrimitives';
 import { useFinance, InvestmentItem, StockHolding } from '../context/FinanceContext';
-import { formatMoney } from '../lib/financeMath';
+import { formatMoney, getIncomeItemTaxBreakdown } from '../lib/financeMath';
 import {
   parseHoldingsImportText,
   parseMultipleHoldingsTexts,
@@ -113,9 +113,10 @@ const InvestmentsTracker: React.FC = () => {
   const [syncError, setSyncError] = useState<string | null>(null);
   const [lastSyncTs, setLastSyncTs] = useState<string | null>(() => getLastStocksSyncTime());
   const [tickerResults, setTickerResults] = useState<YahooTickerSearchItem[]>([]);
-  const [editingRoomKey, setEditingRoomKey] = useState<'tfsa' | 'rrsp' | 'resp' | null>(null);
+  const [editingRoomKey, setEditingRoomKey] = useState<'tfsa' | 'rrsp' | 'fhsa' | 'resp' | null>(null);
   const [roomDraft, setRoomDraft] = useState('');
   const autoSyncedRef = useRef(false);
+  const lastCurrencyRef = useRef(currency);
 
   // Bulk Stock Import Modal State
   const [showImportModal, setShowImportModal] = useState(false);
@@ -274,20 +275,27 @@ const InvestmentsTracker: React.FC = () => {
     [investments, updateInvestment, currency]
   );
 
-  // Daily auto-sync when Investments page opens and holdings haven't synced today
+  // Daily auto-sync when Investments page opens and holdings haven't synced today,
+  // plus automatic FX re-sync when the user switches portfolio currency in Settings.
   useEffect(() => {
-    if (autoSyncedRef.current) return;
     if (allHoldings.length === 0) return;
+    if (lastCurrencyRef.current !== currency) {
+      lastCurrencyRef.current = currency;
+      void syncAllStocksWithYahoo(true);
+      return;
+    }
+    if (autoSyncedRef.current) return;
     if (shouldAutoSyncStocks()) {
       autoSyncedRef.current = true;
       void syncAllStocksWithYahoo(true);
     }
-  }, [allHoldings.length, syncAllStocksWithYahoo]);
+  }, [allHoldings.length, currency, syncAllStocksWithYahoo]);
 
   const getTypeColor = (type: string) => {
     const colors: Record<string, string> = {
       tfsa: '#10B981',
       rrsp: '#3B82F6',
+      fhsa: '#0EA5E9',
       non_registered: '#8B5CF6',
       resp: '#F59E0B',
       corp: '#EC4899',
@@ -304,6 +312,7 @@ const InvestmentsTracker: React.FC = () => {
     const icons: Record<string, any> = {
       tfsa: PiggyBank,
       rrsp: Wallet,
+      fhsa: Building2,
       non_registered: Briefcase,
       resp: Target,
       corp: Building2,
@@ -320,6 +329,7 @@ const InvestmentsTracker: React.FC = () => {
     const names: Record<string, string> = {
       tfsa: 'TFSA',
       rrsp: 'RRSP',
+      fhsa: 'FHSA',
       non_registered: 'Non-Registered',
       resp: 'RESP',
       corp: 'Corporate',
@@ -420,7 +430,7 @@ const InvestmentsTracker: React.FC = () => {
           : newInvestment.value || '0';
 
       const payload: Omit<Investment, 'id'> = {
-        name: newInvestment.name,
+        name: newInvestment.name.trim(),
         type: (newInvestment.type || 'tfsa') as Investment['type'],
         value: computedVal,
         return_rate: newInvestment.return_rate || '0',
@@ -430,6 +440,9 @@ const InvestmentsTracker: React.FC = () => {
         last_updated: new Date().toISOString().split('T')[0],
         ...(holdings ? { holdings } : {}),
         ...(cashBal !== undefined ? { cash_balance: cashBal } : {}),
+        ...(newInvestment.contributedAmount !== undefined && String(newInvestment.contributedAmount).trim() !== ''
+          ? { contributedAmount: String(newInvestment.contributedAmount).trim() }
+          : {}),
       };
       if (editingId) {
         await updateInvestment(editingId, payload);
@@ -537,12 +550,28 @@ const InvestmentsTracker: React.FC = () => {
       ? existingHoldings.map((h) => (h.id === editingHoldingId ? nextHolding : h))
       : [...existingHoldings, nextHolding];
 
-    const nextVal = computeAccountValueWithHoldings(nextHoldings, cashBalanceDraft || '0', currency);
+    // Preserve prior manual account balance as uninvested cash when adding the first stock
+    let effectiveCashDraft = cashBalanceDraft || '0';
+    if (
+      !editingHoldingId &&
+      existingHoldings.length === 0 &&
+      managingAccount.cash_balance === undefined &&
+      (parseFloat(effectiveCashDraft) || 0) === 0
+    ) {
+      const priorManualVal = parseFloat(managingAccount.value || '0') || 0;
+      const firstHoldingsVal = computeHoldingsMarketValue(nextHoldings, currency);
+      if (priorManualVal > firstHoldingsVal) {
+        effectiveCashDraft = String(Math.round((priorManualVal - firstHoldingsVal) * 100) / 100);
+        setCashBalanceDraft(effectiveCashDraft);
+      }
+    }
+
+    const nextVal = computeAccountValueWithHoldings(nextHoldings, effectiveCashDraft, currency);
     const { id: _id, ...rest } = managingAccount;
     await updateInvestment(managingAccount.id, {
       ...rest,
       holdings: nextHoldings,
-      cash_balance: cashBalanceDraft || '0',
+      cash_balance: effectiveCashDraft,
       value: String(nextVal),
       last_updated: new Date().toISOString().split('T')[0],
     });
@@ -958,26 +987,36 @@ const InvestmentsTracker: React.FC = () => {
             subtitle="TFSA, RRSP & RESP contribution utilization"
           >
             {(() => {
+              const getContrib = (i: Investment) =>
+                parseFloat(i.contributedAmount || i.value) || 0;
               const tfsaUsed = investments
                 .filter((i) => i.type === 'tfsa')
-                .reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
+                .reduce((s, i) => s + getContrib(i), 0);
               const rrspUsed = investments
                 .filter((i) => i.type === 'rrsp')
-                .reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
+                .reduce((s, i) => s + getContrib(i), 0);
+              const fhsaUsed = investments
+                .filter((i) => i.type === 'fhsa')
+                .reduce((s, i) => s + getContrib(i), 0);
               const respUsed = investments
                 .filter((i) => i.type === 'resp')
-                .reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
+                .reduce((s, i) => s + getContrib(i), 0);
 
               const annualEarnedEst =
                 income
                   .filter((inc) => inc.source_type === 'salary' || inc.source_type === 'freelance')
-                  .reduce((s, inc) => s + (parseFloat(inc.amount) || 0) * 12, 0) || 100000;
+                  .reduce(
+                    (s, inc) =>
+                      s + getIncomeItemTaxBreakdown(inc, preferences.effectiveTaxRate).grossMonthly * 12,
+                    0
+                  ) || 100000;
               const defaultRrspLimit = Math.min(32490, Math.round(annualEarnedEst * 0.18));
 
               const tfsaLimit = parseFloat(preferences.registeredLimits?.tfsaRoom || '95000') || 95000;
               const rrspLimit =
-                parseFloat(preferences.registeredLimits?.rrspRoom || String(Math.max(defaultRrspLimit, rrspUsed))) ||
-                Math.max(defaultRrspLimit, 32490);
+                parseFloat(preferences.registeredLimits?.rrspRoom || String(Math.max(defaultRrspLimit, 1))) ||
+                defaultRrspLimit;
+              const fhsaLimit = parseFloat(preferences.registeredLimits?.fhsaRoom || '40000') || 40000;
               const respLimit = parseFloat(preferences.registeredLimits?.respRoom || '50000') || 50000;
 
               const items = [
@@ -994,6 +1033,13 @@ const InvestmentsTracker: React.FC = () => {
                   used: rrspUsed,
                   limit: rrspLimit,
                   color: '#1D9BF0',
+                },
+                {
+                  id: 'fhsa-slider',
+                  title: 'FHSA Lifetime Cap',
+                  used: fhsaUsed,
+                  limit: fhsaLimit,
+                  color: '#0EA5E9',
                 },
                 {
                   id: 'resp-slider',
@@ -1193,31 +1239,41 @@ const InvestmentsTracker: React.FC = () => {
 
           {/* Registered Tax-Sheltered Contribution Room Tracker */}
           {(() => {
+            const getContrib = (i: Investment) =>
+              parseFloat(i.contributedAmount || i.value) || 0;
             const tfsaUsed = investments
               .filter((i) => i.type === 'tfsa')
-              .reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
+              .reduce((s, i) => s + getContrib(i), 0);
             const rrspUsed = investments
               .filter((i) => i.type === 'rrsp')
-              .reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
+              .reduce((s, i) => s + getContrib(i), 0);
+            const fhsaUsed = investments
+              .filter((i) => i.type === 'fhsa')
+              .reduce((s, i) => s + getContrib(i), 0);
             const respUsed = investments
               .filter((i) => i.type === 'resp')
-              .reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
+              .reduce((s, i) => s + getContrib(i), 0);
 
             const annualEarnedEst =
               income
                 .filter((inc) => inc.source_type === 'salary' || inc.source_type === 'freelance')
-                .reduce((s, inc) => s + (parseFloat(inc.amount) || 0) * 12, 0) || 100000;
+                .reduce(
+                  (s, inc) =>
+                    s + getIncomeItemTaxBreakdown(inc, preferences.effectiveTaxRate).grossMonthly * 12,
+                  0
+                ) || 100000;
             const defaultRrspLimit = Math.min(32490, Math.round(annualEarnedEst * 0.18));
 
             const tfsaLimit = parseFloat(preferences.registeredLimits?.tfsaRoom || '95000') || 95000;
             const rrspLimit =
-              parseFloat(preferences.registeredLimits?.rrspRoom || String(Math.max(defaultRrspLimit, rrspUsed))) ||
-              Math.max(defaultRrspLimit, 32490);
+              parseFloat(preferences.registeredLimits?.rrspRoom || String(Math.max(defaultRrspLimit, 1))) ||
+              defaultRrspLimit;
+            const fhsaLimit = parseFloat(preferences.registeredLimits?.fhsaRoom || '40000') || 40000;
             const respLimit = parseFloat(preferences.registeredLimits?.respRoom || '50000') || 50000;
 
             const rooms: {
-              key: 'tfsa' | 'rrsp' | 'resp';
-              field: 'tfsaRoom' | 'rrspRoom' | 'respRoom';
+              key: 'tfsa' | 'rrsp' | 'fhsa' | 'resp';
+              field: 'tfsaRoom' | 'rrspRoom' | 'fhsaRoom' | 'respRoom';
               label: string;
               used: number;
               limit: number;
@@ -1231,7 +1287,7 @@ const InvestmentsTracker: React.FC = () => {
                 used: tfsaUsed,
                 limit: tfsaLimit,
                 bar: 'bg-emerald-500',
-                note: '2026 annual addition: $7,000',
+                note: '2026 annual addition: $7,000 · uses contributed principal if set',
               },
               {
                 key: 'rrsp',
@@ -1241,6 +1297,15 @@ const InvestmentsTracker: React.FC = () => {
                 limit: rrspLimit,
                 bar: 'bg-blue-500',
                 note: '18% of prior-year earned income (up to $32,490/yr)',
+              },
+              {
+                key: 'fhsa',
+                field: 'fhsaRoom',
+                label: 'FHSA First Home Room',
+                used: fhsaUsed,
+                limit: fhsaLimit,
+                bar: 'bg-sky-500',
+                note: '$8,000/yr tax-deductible ($40,000 lifetime cap)',
               },
               {
                 key: 'resp',
@@ -1255,11 +1320,11 @@ const InvestmentsTracker: React.FC = () => {
 
             return (
               <Card
-                title="Registered Contribution Room (TFSA · RRSP · RESP)"
+                title="Registered Contribution Room (TFSA · RRSP · FHSA · RESP)"
                 subtitle="Click any room limit to customize from your CRA My Account notice"
                 className="lg:col-span-2"
               >
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
                   {rooms.map((r) => {
                     const remaining = Math.max(0, r.limit - r.used);
                     const pct = r.limit > 0 ? Math.min(100, (r.used / r.limit) * 100) : 0;
@@ -1868,6 +1933,7 @@ const InvestmentsTracker: React.FC = () => {
               >
                 <option value="tfsa">TFSA</option>
                 <option value="rrsp">RRSP</option>
+                <option value="fhsa">FHSA (First Home Savings)</option>
                 <option value="resp">RESP</option>
                 <option value="corp">Corporate</option>
                 <option value="non_registered">Non-Registered</option>
@@ -1952,6 +2018,24 @@ const InvestmentsTracker: React.FC = () => {
               />
             </div>
           </div>
+          {['tfsa', 'rrsp', 'fhsa', 'resp'].includes(newInvestment.type || '') && (
+            <div>
+              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+                Contributed Principal ({currency}) — Optional
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={newInvestment.contributedAmount || ''}
+                onChange={(e) => setNewInvestment({ ...newInvestment, contributedAmount: e.target.value })}
+                className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
+                placeholder="Leave blank to use current value for CRA room"
+              />
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                Separates your original contributions from tax-free investment growth when calculating CRA room.
+              </p>
+            </div>
+          )}
         </div>
       </Modal>
 

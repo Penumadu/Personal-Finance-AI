@@ -434,9 +434,10 @@ const AIInsights: React.FC<AIInsightsProps> = ({ onNavigate }) => {
   const monthlyIncome = cashFlow.effectiveIncomeUsed;
   const totalMonthlyOutflow = cashFlow.totalMonthlyExpenses;
   const savingsRate = cashFlow.savingsRate;
+  const dtiDenominator = cashFlow.grossMonthlyIncome > 0 ? cashFlow.grossMonthlyIncome : monthlyIncome;
   const dtiRatio =
-    monthlyIncome > 0
-      ? ((cashFlow.housingMonthly + cashFlow.debtPaymentsMonthly) / monthlyIncome) * 100
+    dtiDenominator > 0
+      ? ((cashFlow.housingMonthly + cashFlow.debtPaymentsMonthly) / dtiDenominator) * 100
       : 0;
   const emergencyRunway = totalMonthlyOutflow > 0 ? liquidSavings / totalMonthlyOutflow : 0;
   const totalLiveMortgageDebt = mortgages.reduce(

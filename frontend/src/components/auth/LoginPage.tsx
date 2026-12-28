@@ -116,25 +116,25 @@ const LoginPage: React.FC = () => {
             <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#FF4A22] ring-2 ring-[#ECEEF2]" />
           </div>
           <div>
-            <span className="text-lg font-heading font-semibold tracking-[-0.02em] text-[#111827]">
+            <span className="text-lg font-heading font-semibold tracking-[-0.02em] text-[#111827] dark:text-white">
               FinanceAI
             </span>
-            <p className="text-[11px] text-slate-500">Executive Household Command Center</p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">Executive Household Command Center</p>
           </div>
         </div>
 
         {/* Center Bento Preview Stack */}
         <div className="max-w-xl space-y-5 my-auto">
           <div className="space-y-3">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white text-xs font-semibold text-[#7C4DFF] shadow-sm">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white dark:bg-[#131722] text-xs font-semibold text-[#7C4DFF] dark:text-violet-300 shadow-sm">
               <Sparkles className="w-3.5 h-3.5" />
               Solvency · Cash-Flow Funnels · Live Market Sync
             </span>
-            <h1 className="text-4xl xl:text-[2.65rem] font-heading font-semibold leading-[1.12] tracking-[-0.03em] text-[#111827]">
+            <h1 className="text-4xl xl:text-[2.65rem] font-heading font-semibold leading-[1.12] tracking-[-0.03em] text-[#111827] dark:text-white">
               Every dollar, mortgage, and stock in one Bento workspace.
             </h1>
-            <p className="text-slate-600 text-sm sm:text-base leading-relaxed">
-              Analyze Canadian mortgage renewals, TFSA/RRSP tax shelters, live stock holdings, and debt payoff velocity with institutional clarity.
+            <p className="text-slate-600 dark:text-slate-400 text-sm sm:text-base leading-relaxed">
+              Analyze Canadian mortgage renewals, TFSA/RRSP/FHSA tax shelters, live stock holdings, and debt payoff velocity with institutional clarity.
             </p>
           </div>
 
@@ -142,26 +142,26 @@ const LoginPage: React.FC = () => {
           <div className="grid grid-cols-12 gap-4">
             {/* Editorial KPI Preview */}
             <div className="col-span-7 saas-card p-5">
-              <span className="text-xs text-slate-500">Projected Net Worth</span>
-              <p className="text-3xl font-normal tracking-[-0.03em] text-[#111827] tabular-nums mt-1.5">
+              <span className="text-xs text-slate-500 dark:text-slate-400">Projected Net Worth</span>
+              <p className="text-3xl font-normal tracking-[-0.03em] text-[#111827] dark:text-white tabular-nums mt-1.5">
                 $698,400
               </p>
               <div className="flex items-center gap-2 mt-3">
-                <span className="px-2 py-0.5 rounded-md bg-[#EAFBF0] text-[#16A34A] text-[11px] font-semibold">
+                <span className="px-2 py-0.5 rounded-md bg-[#EAFBF0] dark:bg-emerald-950/60 text-[#16A34A] dark:text-emerald-300 text-[11px] font-semibold">
                   ▲ 12.4%
                 </span>
                 <span className="text-[11px] text-slate-400">vs prior year</span>
               </div>
 
               {/* Mini Striped Purple Bar */}
-              <div className="mt-4 pt-3.5 border-t border-slate-100 space-y-2">
+              <div className="mt-4 pt-3.5 border-t border-slate-100 dark:border-slate-800 space-y-2">
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-slate-500">Savings Velocity</span>
-                  <span className="px-2 py-0.5 rounded-full bg-[#111827] text-white font-semibold">
+                  <span className="text-slate-500 dark:text-slate-400">Savings Velocity</span>
+                  <span className="px-2 py-0.5 rounded-full bg-[#111827] dark:bg-[#7C4DFF] text-white font-semibold">
                     +24.3%
                   </span>
                 </div>
-                <div className="w-full h-3 rounded-md bg-[#E5DFFE] overflow-hidden">
+                <div className="w-full h-3 rounded-md bg-[#E5DFFE] dark:bg-violet-950/60 overflow-hidden">
                   <div className="h-full w-[74%] hatch-purple-bar rounded-r-md" />
                 </div>
               </div>
@@ -169,9 +169,9 @@ const LoginPage: React.FC = () => {
 
             {/* Mini Funnel Preview */}
             <div className="col-span-5 saas-card p-5 flex flex-col justify-between">
-              <span className="text-xs font-semibold text-[#111827]">Cash-Flow Funnel</span>
+              <span className="text-xs font-semibold text-[#111827] dark:text-white">Cash-Flow Funnel</span>
               <div className="grid grid-cols-3 gap-2 items-end h-28 mt-3">
-                <div className="h-full rounded-xl bg-[#FCEEE9] flex items-end justify-center pb-2 text-[10px] font-semibold">
+                <div className="h-full rounded-xl bg-[#FCEEE9] dark:bg-[#FF4A22]/20 text-[#111827] dark:text-white flex items-end justify-center pb-2 text-[10px] font-semibold">
                   100%
                 </div>
                 <div className="h-full rounded-xl hatch-funnel flex items-end">
@@ -208,18 +208,18 @@ const LoginPage: React.FC = () => {
         <div className="w-full max-w-md space-y-6">
           {/* Mobile Brand */}
           <div className="flex lg:hidden items-center justify-center gap-3">
-            <div className="relative w-10 h-10 rounded-2xl bg-[#111827] text-white flex items-center justify-center">
+            <div className="relative w-10 h-10 rounded-2xl bg-[#111827] dark:bg-[#7C4DFF] text-white flex items-center justify-center">
               <DollarSign className="w-5 h-5" />
               <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#FF4A22]" />
             </div>
-            <span className="text-xl font-heading font-semibold text-[#111827]">FinanceAI</span>
+            <span className="text-xl font-heading font-semibold text-[#111827] dark:text-white">FinanceAI</span>
           </div>
 
           <div className="text-center lg:text-left">
-            <h2 className="text-2xl sm:text-[28px] font-heading font-semibold text-[#111827] tracking-[-0.02em]">
+            <h2 className="text-2xl sm:text-[28px] font-heading font-semibold text-[#111827] dark:text-white tracking-[-0.02em]">
               {isLogin ? 'Welcome back' : 'Create your workspace'}
             </h2>
-            <p className="text-sm text-slate-500 mt-1">
+            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
               {isLogin
                 ? 'Sign in to open your household balance sheet and analytics.'
                 : 'Start tracking net worth, mortgages, stocks, and debt payoff.'}
@@ -227,7 +227,7 @@ const LoginPage: React.FC = () => {
           </div>
 
           {/* Segmented Mode Switcher */}
-          <div className="grid grid-cols-2 p-1 bg-[#F4F5F8] rounded-2xl">
+          <div className="grid grid-cols-2 p-1 bg-[#F4F5F8] dark:bg-slate-800/80 rounded-2xl">
             <button
               type="button"
               onClick={() => {
@@ -236,8 +236,8 @@ const LoginPage: React.FC = () => {
               }}
               className={`py-2 text-xs sm:text-sm font-semibold rounded-xl transition-all ${
                 isLogin
-                  ? 'bg-white text-[#111827] shadow-sm'
-                  : 'text-slate-500 hover:text-[#111827]'
+                  ? 'bg-white dark:bg-[#131722] text-[#111827] dark:text-white shadow-sm'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-[#111827] dark:hover:text-white'
               }`}
             >
               Sign In
@@ -250,8 +250,8 @@ const LoginPage: React.FC = () => {
               }}
               className={`py-2 text-xs sm:text-sm font-semibold rounded-xl transition-all ${
                 !isLogin
-                  ? 'bg-white text-[#111827] shadow-sm'
-                  : 'text-slate-500 hover:text-[#111827]'
+                  ? 'bg-white dark:bg-[#131722] text-[#111827] dark:text-white shadow-sm'
+                  : 'text-slate-500 dark:text-slate-400 hover:text-[#111827] dark:hover:text-white'
               }`}
             >
               Create Account
@@ -259,21 +259,21 @@ const LoginPage: React.FC = () => {
           </div>
 
           {error && (
-            <div className="bg-[#FEECE9] border border-[#FBC9BE] text-[#C83212] text-xs sm:text-sm px-4 py-3 rounded-2xl">
+            <div className="bg-[#FEECE9] dark:bg-rose-950/60 border border-[#FBC9BE] dark:border-rose-800 text-[#C83212] dark:text-rose-200 text-xs sm:text-sm px-4 py-3 rounded-2xl">
               {error}
             </div>
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Email Address</label>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Email Address</label>
               <div className="relative">
                 <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                 <input
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full bg-[#F8F9FB] border border-slate-200 rounded-2xl py-2.5 pl-10 pr-4 text-sm text-[#111827] placeholder:text-slate-400 focus:bg-white focus:border-[#7C4DFF] outline-none transition-all"
+                  className="w-full bg-[#F8F9FB] dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl py-2.5 pl-10 pr-4 text-sm text-[#111827] dark:text-white placeholder:text-slate-400 focus:bg-white dark:focus:bg-slate-800 focus:border-[#7C4DFF] outline-none transition-all"
                   placeholder="name@example.com"
                   required
                 />
@@ -282,7 +282,7 @@ const LoginPage: React.FC = () => {
 
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-xs font-semibold text-slate-700">Password</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">Password</label>
                 {!isLogin && <span className="text-[11px] text-slate-400">Min. 6 characters</span>}
               </div>
               <div className="relative">
@@ -291,7 +291,7 @@ const LoginPage: React.FC = () => {
                   type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full bg-[#F8F9FB] border border-slate-200 rounded-2xl py-2.5 pl-10 pr-11 text-sm text-[#111827] placeholder:text-slate-400 focus:bg-white focus:border-[#7C4DFF] outline-none transition-all"
+                  className="w-full bg-[#F8F9FB] dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl py-2.5 pl-10 pr-11 text-sm text-[#111827] dark:text-white placeholder:text-slate-400 focus:bg-white dark:focus:bg-slate-800 focus:border-[#7C4DFF] outline-none transition-all"
                   placeholder="••••••••"
                   required
                   minLength={isLogin ? undefined : 6}
@@ -299,7 +299,7 @@ const LoginPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -310,7 +310,7 @@ const LoginPage: React.FC = () => {
             <button
               type="submit"
               disabled={loading}
-              className="w-full bg-[#111827] hover:opacity-95 text-white font-semibold py-2.5 rounded-2xl transition-opacity flex items-center justify-center gap-2 text-sm disabled:opacity-60"
+              className="w-full bg-[#111827] dark:bg-[#7C4DFF] hover:opacity-95 text-white font-semibold py-2.5 rounded-2xl transition-opacity flex items-center justify-center gap-2 text-sm disabled:opacity-60"
             >
               {loading ? (
                 <>
@@ -328,10 +328,10 @@ const LoginPage: React.FC = () => {
 
           <div className="relative">
             <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-slate-100" />
+              <div className="w-full border-t border-slate-100 dark:border-slate-800" />
             </div>
             <div className="relative flex justify-center text-[11px] uppercase tracking-wider">
-              <span className="bg-white px-3 text-slate-400 font-medium">Or continue with</span>
+              <span className="bg-white dark:bg-[#131722] px-3 text-slate-400 font-medium">Or continue with</span>
             </div>
           </div>
 
@@ -339,7 +339,7 @@ const LoginPage: React.FC = () => {
             <button
               type="button"
               onClick={handleGoogleSignIn}
-              className="w-full flex items-center justify-center gap-2.5 bg-white border border-slate-200 hover:bg-[#F8F9FB] text-[#111827] font-medium text-sm py-2.5 rounded-2xl transition-colors"
+              className="w-full flex items-center justify-center gap-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-[#F8F9FB] dark:hover:bg-slate-800 text-[#111827] dark:text-white font-medium text-sm py-2.5 rounded-2xl transition-colors"
             >
               <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
                 <path
@@ -366,13 +366,13 @@ const LoginPage: React.FC = () => {
               type="button"
               onClick={handleGuestLogin}
               disabled={guestLoading}
-              className="w-full flex items-center justify-between px-4 py-2.5 bg-[#F4F5F8] hover:bg-[#EAECEF] text-[#111827] rounded-2xl transition-colors text-sm font-semibold disabled:opacity-60"
+              className="w-full flex items-center justify-between px-4 py-2.5 bg-[#F4F5F8] dark:bg-slate-800 hover:bg-[#EAECEF] dark:hover:bg-slate-700 text-[#111827] dark:text-white rounded-2xl transition-colors text-sm font-semibold disabled:opacity-60"
             >
               <span className="flex items-center gap-2">
                 <Compass className="w-4 h-4 text-[#FF4A22]" />
                 {guestLoading ? 'Loading Demo...' : 'Explore Live Demo (Guest)'}
               </span>
-              <span className="text-[11px] px-2 py-0.5 rounded-md bg-[#EAFBF0] text-[#16A34A] font-semibold">
+              <span className="text-[11px] px-2 py-0.5 rounded-md bg-[#EAFBF0] dark:bg-emerald-950/60 text-[#16A34A] dark:text-emerald-300 font-semibold">
                 Instant
               </span>
             </button>

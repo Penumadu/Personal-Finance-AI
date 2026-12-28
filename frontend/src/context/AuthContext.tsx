@@ -27,30 +27,39 @@ const toAppUser = (fbUser: User): AppUser => ({
   isAnonymous: fbUser.isAnonymous,
 });
 
+const LOCAL_GUEST_USER: AppUser = {
+  uid: 'guest-local',
+  email: 'guest@finance.ai',
+  displayName: 'Guest User',
+  isAnonymous: true,
+};
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<AppUser | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    // Check if local guest session is active
-    if (localStorage.getItem(LOCAL_GUEST_KEY) === 'true') {
-      setUser({
-        uid: 'guest-local',
-        email: 'guest@finance.ai',
-        displayName: 'Guest User',
-        isAnonymous: true,
-      });
-      setLoading(false);
-      return;
-    }
+    const isLocalGuest = localStorage.getItem(LOCAL_GUEST_KEY) === 'true';
 
     if (!isFirebaseConfigured || !auth) {
+      setUser(isLocalGuest ? LOCAL_GUEST_USER : null);
       setLoading(false);
       return;
     }
 
+    // Always attach onAuthStateChanged so signing into a real account seamlessly
+    // replaces any local guest session without requiring a page reload.
     const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
-      setUser(fbUser ? toAppUser(fbUser) : null);
+      if (fbUser) {
+        if (!fbUser.isAnonymous) {
+          localStorage.removeItem(LOCAL_GUEST_KEY);
+        }
+        setUser(toAppUser(fbUser));
+      } else if (localStorage.getItem(LOCAL_GUEST_KEY) === 'true') {
+        setUser(LOCAL_GUEST_USER);
+      } else {
+        setUser(null);
+      }
       setLoading(false);
     });
 
@@ -59,12 +68,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const loginAsLocalGuest = () => {
     localStorage.setItem(LOCAL_GUEST_KEY, 'true');
-    setUser({
-      uid: 'guest-local',
-      email: 'guest@finance.ai',
-      displayName: 'Guest User',
-      isAnonymous: true,
-    });
+    setUser(LOCAL_GUEST_USER);
   };
 
   const logout = async () => {

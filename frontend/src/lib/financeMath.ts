@@ -325,8 +325,10 @@ export function getPropertyMonthlyExpenses(
   totalAnnual: number;
 } {
   let baseMortgage = parseFloat(m.monthlyPayment || '0') || 0;
-  if (rateOptions && (m.loanType === 'variable' || m.loanType === 'heloc')) {
-    const snap = getMortgageSnapshotAsOf(m, new Date(), rateOptions);
+  const snap = getMortgageSnapshotAsOf(m, new Date(), rateOptions);
+  if (snap.liveBalance <= 0.01) {
+    baseMortgage = 0;
+  } else if (rateOptions && (m.loanType === 'variable' || m.loanType === 'heloc')) {
     if (snap.currentMonthPayment > 0) {
       baseMortgage =
         m.paymentFrequency === 'accelerated'
@@ -508,7 +510,10 @@ export function buildMortgageAmortizationSchedule(
       effectiveMonthlyPayment + extraMonthly + (monthIndex % 12 === 0 ? annualLumpSum : 0);
 
     if (scheduledPay <= interestPaid) {
-      // Negative amortization guard (or static-payment variable trigger rate hit)
+      // Static-payment variable mortgage above trigger rate: unpaid interest accrues
+      // Continue simulating up to termMonths so balances are never truncated to $0!
+      const unpaidInterest = interestPaid - scheduledPay;
+      const closingBalance = openingBalance + unpaidInterest;
       cumulativeInterest += interestPaid;
       rows.push({
         monthIndex,
@@ -520,13 +525,22 @@ export function buildMortgageAmortizationSchedule(
         payment: scheduledPay,
         principalPaid: 0,
         interestPaid,
-        closingBalance: openingBalance,
+        closingBalance,
         cumulativePrincipal,
         cumulativeInterest,
-        equity: Math.max(0, propertyValue - openingBalance),
-        ltv: propertyValue > 0 ? (openingBalance / propertyValue) * 100 : 0,
+        equity: Math.max(0, propertyValue - closingBalance),
+        ltv: propertyValue > 0 ? (closingBalance / propertyValue) * 100 : 0,
       });
-      break;
+      balance = closingBalance;
+      month += 1;
+      if (month > 12) {
+        month = 1;
+        year += 1;
+      }
+      if (monthIndex >= Math.min(termMonths, 360)) {
+        break;
+      }
+      continue;
     }
 
     const actualPayment = Math.min(scheduledPay, openingBalance + interestPaid);
@@ -677,22 +691,24 @@ export function getMortgageSnapshotAsOf(
   }
 
   if (asOfMonthKey > lastKey) {
+    const stillOwed = lastRow.closingBalance > 0.01;
+    const endBal = stillOwed ? lastRow.closingBalance : 0;
     return {
-      liveBalance: 0,
+      liveBalance: endBal,
       originalBalance: anchor.openingBalance,
       propertyValue,
       monthsElapsed: schedule.length,
-      remainingMonths: 0,
+      remainingMonths: stillOwed ? 360 : 0,
       totalScheduledMonths: schedule.length,
-      currentMonthPayment: 0,
+      currentMonthPayment: stillOwed ? lastRow.payment : 0,
       currentMonthPrincipal: 0,
-      currentMonthInterest: 0,
+      currentMonthInterest: stillOwed ? lastRow.interestPaid : 0,
       principalPaidToDate: lastRow.cumulativePrincipal,
       interestPaidToDate: lastRow.cumulativeInterest,
-      equityToday: propertyValue,
-      ltvToday: 0,
-      payoffDateLabel: lastRow.label,
-      balanceAtRenewal: 0,
+      equityToday: Math.max(0, propertyValue - endBal),
+      ltvToday: propertyValue > 0 ? (endBal / propertyValue) * 100 : 0,
+      payoffDateLabel: stillOwed ? 'Trigger Rate (Unpaid)' : lastRow.label,
+      balanceAtRenewal: stillOwed ? endBal : 0,
       asOfLabel,
       asOfMonthKey,
       anchorSource: anchor.source,
@@ -710,6 +726,7 @@ export function getMortgageSnapshotAsOf(
     matched = [...schedule].reverse().find((r) => r.dateISO.slice(0, 7) <= asOfMonthKey) || schedule[0];
   }
 
+  const endedUnpaid = lastRow.closingBalance > 0.01;
   return {
     liveBalance: matched.closingBalance,
     originalBalance: anchor.openingBalance,
@@ -724,7 +741,7 @@ export function getMortgageSnapshotAsOf(
     interestPaidToDate: matched.cumulativeInterest,
     equityToday: matched.equity,
     ltvToday: matched.ltv,
-    payoffDateLabel: lastRow.label,
+    payoffDateLabel: endedUnpaid ? 'Trigger Rate (40+ yrs)' : lastRow.label,
     balanceAtRenewal,
     asOfLabel: matched.label,
     asOfMonthKey: matched.dateISO.slice(0, 7),
@@ -801,10 +818,22 @@ export function calculateFamilyCashFlow(input: FamilyCashFlowInput): FamilyCashF
       ? input.transactions
       : input.transactions.filter((t) => (t.date || '').slice(0, 7) === monthKey);
 
-  const variableSpendingMonthly = scopedTransactions.reduce(
-    (sum, t) => sum + (parseFloat(t.amount) || 0),
-    0
-  );
+  // When viewing ALL months, normalize variable transactions to a monthly average
+  // so multi-month cumulative totals aren't added to 1 month of housing/income.
+  const allMonthDivisor =
+    monthKey === 'ALL'
+      ? Math.max(
+          1,
+          new Set(
+            input.transactions
+              .map((t) => (t.date || '').slice(0, 7))
+              .filter((k) => /^\d{4}-\d{2}$/.test(k))
+          ).size
+        )
+      : 1;
+
+  const variableSpendingMonthly =
+    scopedTransactions.reduce((sum, t) => sum + (parseFloat(t.amount) || 0), 0) / allMonthDivisor;
 
   const loanMinimumsMonthly = input.debts.reduce(
     (sum, d) => sum + (parseFloat(d.minimum_payment) || 0),
@@ -812,7 +841,7 @@ export function calculateFamilyCashFlow(input: FamilyCashFlowInput): FamilyCashF
   );
   const ccMinimumsMonthly = input.creditCards.reduce((sum, cc) => {
     const bal = parseFloat(cc.balance) || 0;
-    return sum + (bal > 0 ? Math.max(25, bal * 0.03) : 0);
+    return sum + (bal > 0 ? Math.min(bal, Math.max(25, bal * 0.03)) : 0);
   }, 0);
   const debtPaymentsMonthly = loanMinimumsMonthly + ccMinimumsMonthly;
 
@@ -839,7 +868,9 @@ export function calculateFamilyCashFlow(input: FamilyCashFlowInput): FamilyCashF
 
   addCat('Housing', housingMonthly);
   input.recurringBills.forEach((b) => addCat(b.category || 'Other', getRecurringBillMonthlyAmount(b)));
-  scopedTransactions.forEach((t) => addCat(t.category || 'Other', parseFloat(t.amount) || 0));
+  scopedTransactions.forEach((t) =>
+    addCat(t.category || 'Other', (parseFloat(t.amount) || 0) / allMonthDivisor)
+  );
   addCat('Debt Payments', debtPaymentsMonthly);
 
   const categoryTotals = Object.entries(catMap)
@@ -903,7 +934,7 @@ export function getMonthlyExpenses(
   const loanMinimums = debts.reduce((sum, d) => sum + (parseFloat(d.minimum_payment) || 0), 0);
   const ccMinimums = creditCards.reduce((sum, cc) => {
     const bal = parseFloat(cc.balance) || 0;
-    return sum + (bal > 0 ? Math.max(25, bal * 0.03) : 0);
+    return sum + (bal > 0 ? Math.min(bal, Math.max(25, bal * 0.03)) : 0);
   }, 0);
 
   const monthKey = getYearMonthKey();
@@ -1046,12 +1077,31 @@ export function buildTwelveMonthProjection(
   monthlyNetCashFlow: number,
   mortgages: MortgageItem[],
   rateOptions?: VariableRateOptions,
-  referenceDate: Date = new Date()
+  referenceDate: Date = new Date(),
+  debts: DebtItem[] = [],
+  creditCards: CreditCardItem[] = []
 ): ForwardProjectionPoint[] {
   const schedules = mortgages.map((m) => {
     const snap = getMortgageSnapshotAsOf(m, referenceDate, rateOptions);
     return { snap };
   });
+
+  // Track declining non-mortgage debt balances so principal reduction in minimum payments
+  // is credited back to Net Worth rather than treated as a 100% expense loss.
+  const debtStates = [
+    ...debts.map((d) => ({
+      bal: Math.max(0, parseFloat(d.balance) || 0),
+      rate: Math.max(0, parseFloat(d.interest_rate) || 0) / 100 / 12,
+      minPay: Math.max(0, parseFloat(d.minimum_payment) || 0),
+      isCard: false,
+    })),
+    ...creditCards.map((c) => ({
+      bal: Math.max(0, parseFloat(c.balance) || 0),
+      rate: Math.max(0, parseFloat(c.apr) || 0) / 100 / 12,
+      minPay: 0,
+      isCard: true,
+    })),
+  ];
 
   const points: ForwardProjectionPoint[] = [];
   let runningNetWorth = netWorthToday;
@@ -1070,6 +1120,16 @@ export function buildTwelveMonthProjection(
       for (const { snap } of schedules) {
         const row = snap.schedule.find((r) => r.dateISO.startsWith(ymKey));
         if (row) monthPrincipal += row.principalPaid;
+      }
+      for (const ds of debtStates) {
+        if (ds.bal <= 0.01) continue;
+        const intr = ds.bal * ds.rate;
+        const pmt = ds.isCard
+          ? Math.min(ds.bal + intr, Math.max(25, ds.bal * 0.03))
+          : Math.min(ds.bal + intr, ds.minPay);
+        const prin = Math.max(0, pmt - intr);
+        ds.bal = Math.max(0, ds.bal - prin);
+        monthPrincipal += prin;
       }
       runningCash += monthlyNetCashFlow;
       runningPrincipal += monthPrincipal;
@@ -1137,6 +1197,46 @@ export function splitCsvLine(line: string): string[] {
   return cols;
 }
 
+export function normalizeStatementDate(rawDate: string): string {
+  const s = (rawDate || '').trim();
+  const fallback = new Date().toISOString().split('T')[0];
+  if (!s) return fallback;
+
+  // Already YYYY-MM-DD
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+
+  // YYYY/MM/DD
+  const ymdSlash = s.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})/);
+  if (ymdSlash) {
+    return `${ymdSlash[1]}-${ymdSlash[2].padStart(2, '0')}-${ymdSlash[3].padStart(2, '0')}`;
+  }
+
+  // MM/DD/YYYY or MM-DD-YYYY (or 2-digit year)
+  const mdy = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})/);
+  if (mdy) {
+    let year = parseInt(mdy[3], 10);
+    if (year < 100) year += year >= 70 ? 1900 : 2000;
+    const p1 = parseInt(mdy[1], 10);
+    const p2 = parseInt(mdy[2], 10);
+    const month = p1 > 12 ? p2 : p1;
+    const day = p1 > 12 ? p1 : p2;
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    }
+  }
+
+  // Natural dates like "Dec 15, 2026" or "15-Dec-2026"
+  const parsed = new Date(s);
+  if (!Number.isNaN(parsed.getTime())) {
+    const y = parsed.getFullYear();
+    const m = String(parsed.getMonth() + 1).padStart(2, '0');
+    const d = String(parsed.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  return fallback;
+}
+
 export function parseCsvRecords(text: string): TransactionItem[] {
   const lines = text
     .replace(/^\uFEFF/, '')
@@ -1147,39 +1247,63 @@ export function parseCsvRecords(text: string): TransactionItem[] {
 
   const headers = splitCsvLine(lines[0]).map((h) => h.toLowerCase().replace(/^"|"$/g, ''));
   const foundDate = headers.findIndex((h) => h.includes('date') || h.includes('day') || h.includes('posted'));
-  const foundDesc = headers.findIndex(
-    (h) => h.includes('desc') || h.includes('merchant') || h.includes('payee') || h.includes('name') || h.includes('memo')
-  );
-  const foundDebit = headers.findIndex((h) => h.includes('debit') || h.includes('withdrawal') || h.includes('charge'));
-  const foundAmt = headers.findIndex(
-    (h) => h.includes('amount') || h.includes('amt') || h.includes('price') || h.includes('total') || h.includes('value')
-  );
-
   const dateIdx = foundDate >= 0 ? foundDate : 0;
-  const descIdx = foundDesc >= 0 ? foundDesc : headers.length > 1 ? 1 : 0;
+
+  const foundDebit = headers.findIndex(
+    (h, idx) => idx !== dateIdx && (h.includes('debit') || h.includes('withdrawal') || h.includes('charge'))
+  );
+  const foundAmt = headers.findIndex(
+    (h, idx) =>
+      idx !== dateIdx &&
+      (h.includes('amount') || h.includes('amt') || h.includes('price') || h.includes('total') || h.includes('value'))
+  );
   const amtIdx = foundDebit >= 0 ? foundDebit : foundAmt >= 0 ? foundAmt : headers.length - 1;
+
+  const foundDesc = headers.findIndex(
+    (h, idx) =>
+      idx !== dateIdx &&
+      idx !== amtIdx &&
+      (h.includes('desc') || h.includes('merchant') || h.includes('payee') || h.includes('memo') || h.includes('name'))
+  );
+  const descIdx = foundDesc >= 0 ? foundDesc : headers.length > 1 ? (dateIdx === 1 ? 0 : 1) : 0;
 
   const rawRows: { date: string; desc: string; amt: number }[] = [];
   for (let i = 1; i < lines.length; i++) {
     const cols = splitCsvLine(lines[i]);
     if (cols.length <= Math.max(dateIdx, descIdx, amtIdx)) continue;
-    let rawAmt = (cols[amtIdx] || '').trim();
-    const isParenNeg = rawAmt.startsWith('(') && rawAmt.endsWith(')');
-    rawAmt = rawAmt.replace(/[^\d.-]/g, '');
-    if (!rawAmt || rawAmt === '-') continue;
-    let amt = parseFloat(rawAmt);
+    const originalAmt = (cols[amtIdx] || '').trim();
+    const isParenNeg = originalAmt.startsWith('(') && originalAmt.endsWith(')');
+    const isTrailingNeg = originalAmt.endsWith('-');
+    const isCr = /\bCR\b/i.test(originalAmt);
+    const hasLeadingNeg = originalAmt.startsWith('-');
+    const cleaned = originalAmt.replace(/[^\d.]/g, '');
+    if (!cleaned || cleaned === '.') continue;
+    let amt = parseFloat(cleaned);
     if (!Number.isFinite(amt) || amt === 0) continue;
-    if (isParenNeg && amt > 0) amt = -amt;
+    if (isParenNeg || isTrailingNeg || isCr || hasLeadingNeg) amt = -Math.abs(amt);
 
-    const desc = (cols[descIdx] || 'Transaction').trim();
+    const desc = (cols[descIdx] || '').trim().slice(0, 300) || 'Transaction';
     const descLower = desc.toLowerCase();
-    const isPayment = ['payment', 'thank you', 'autopay', 'auto pay', 'transfer from', 'transfer to', 'direct deposit'].some((k) =>
-      descLower.includes(k)
-    );
-    if (isPayment && !['rent', 'mortgage', 'lease'].some((k) => descLower.includes(k))) continue;
+    const isCardPayment =
+      [
+        'payment - thank you',
+        'payment thank you',
+        'thank you - payment',
+        'credit card payment',
+        'credit card pmnt',
+        'online pmt',
+        'autopay',
+        'auto pay',
+        'paiement merci',
+        'transfer from chequing',
+        'transfer from savings',
+        'direct deposit',
+      ].some((k) => descLower.includes(k)) ||
+      ['payment', 'online payment', 'mobile payment', 'paiement'].includes(descLower);
+    if (isCardPayment) continue;
 
     rawRows.push({
-      date: (cols[dateIdx] || new Date().toISOString().split('T')[0]).trim(),
+      date: normalizeStatementDate(cols[dateIdx] || ''),
       desc,
       amt,
     });

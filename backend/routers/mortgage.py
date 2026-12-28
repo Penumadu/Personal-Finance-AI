@@ -1,40 +1,50 @@
 """
 Mortgage Analyzer API Router
 """
-from fastapi import APIRouter, HTTPException, Header, Query
+from typing import Annotated, List, Optional
+from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, Field
-from typing import Optional, List
-from services.mortgage_service import MortgageService
 from services.boc_rates_service import BankOfCanadaRatesService
+from services.mortgage_service import MortgageService
 
 router = APIRouter()
 mortgage_service = MortgageService()
 boc_rates_service = BankOfCanadaRatesService()
 
+RateFloat = Annotated[float, Field(ge=0, le=30)]
+TermYearsInt = Annotated[int, Field(gt=0, le=40)]
+
+
 class MortgageInput(BaseModel):
     original_principal: float = Field(..., gt=0, description="Original loan amount")
-    current_principal: float = Field(..., gt=0, description="Current remaining balance")
-    interest_rate: float = Field(..., gt=0, le=30, description="Current APR (%)")
-    monthly_payment: float = Field(..., gt=0, description="Current monthly payment")
-    start_date: str = Field(..., description="Loan start date (YYYY-MM-DD)")
-    term_months: int = Field(..., gt=0, description="Total loan term in months")
+    current_principal: float = Field(..., ge=0, description="Current remaining balance")
+    interest_rate: float = Field(..., ge=0, le=30, description="Current APR (%)")
+    monthly_payment: float = Field(..., ge=0, description="Current monthly payment")
+    start_date: str = Field(..., min_length=7, max_length=30, description="Loan start date (YYYY-MM-DD)")
+    term_months: int = Field(..., gt=0, le=600, description="Total loan term in months")
     property_value: float = Field(..., gt=0, description="Current property value")
-    loan_type: str = Field(default="fixed", description="Loan type (fixed, variable, heloc)")
+    loan_type: str = Field(
+        default="fixed",
+        pattern="^(fixed|variable|heloc)$",
+        description="Loan type (fixed, variable, heloc)",
+    )
+
 
 class RefinanceInput(BaseModel):
-    current_principal: float
-    current_rate: float
-    remaining_months: int
+    current_principal: float = Field(..., gt=0)
+    current_rate: float = Field(..., ge=0, le=30)
+    remaining_months: int = Field(..., gt=0, le=600)
     credit_score: int = Field(..., ge=300, le=850)
-    property_value: float
-    new_rate_options: List[float]
-    term_options: List[int]
+    property_value: float = Field(..., gt=0)
+    new_rate_options: List[RateFloat] = Field(..., min_length=1, max_length=15)
+    term_options: List[TermYearsInt] = Field(..., min_length=1, max_length=10)
+
 
 @router.post("/analyze")
-async def analyze_mortgage(data: MortgageInput):
+def analyze_mortgage(data: MortgageInput):
     """Analyze current mortgage and provide recommendations."""
     try:
-        result = mortgage_service.analyze(
+        return mortgage_service.analyze(
             original_principal=data.original_principal,
             current_principal=data.current_principal,
             interest_rate=data.interest_rate,
@@ -42,37 +52,37 @@ async def analyze_mortgage(data: MortgageInput):
             start_date=data.start_date,
             term_months=data.term_months,
             property_value=data.property_value,
-            loan_type=data.loan_type
+            loan_type=data.loan_type,
         )
-        return result
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
 
 @router.post("/refinance")
-async def calculate_refinance(data: RefinanceInput):
+def calculate_refinance(data: RefinanceInput):
     """Calculate refinance scenarios."""
     try:
-        result = mortgage_service.calculate_refinance(
+        return mortgage_service.calculate_refinance(
             current_principal=data.current_principal,
             current_rate=data.current_rate,
             remaining_months=data.remaining_months,
             credit_score=data.credit_score,
             property_value=data.property_value,
             new_rate_options=data.new_rate_options,
-            term_options=data.term_options
+            term_options=data.term_options,
         )
-        return result
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
 
 @router.get("/options")
-async def get_refi_options():
+def get_refi_options():
     """Get current refinance rate options."""
     return mortgage_service.get_current_rates()
 
 
 @router.get("/canada-rates")
-async def get_canada_rates(
+def get_canada_rates(
     refresh: bool = Query(default=False, description="Bypass cache and fetch latest Bank of Canada rates"),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
 ):

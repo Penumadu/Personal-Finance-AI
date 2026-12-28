@@ -19,6 +19,7 @@ import {
   Sparkles,
   PieChart as PieChartIcon,
   Check,
+  CheckCircle2,
   Receipt,
   Landmark,
   RotateCcw,
@@ -123,6 +124,8 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
     transactions,
     budgets,
     goals,
+    netWorthSnapshots,
+    saveNetWorthSnapshot,
     addGoal,
     updateGoal,
     removeGoal,
@@ -133,6 +136,12 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
     rateShockBps,
     setRateShockBps,
   } = useFinance();
+
+  const [snapshotSavedMsg, setSnapshotSavedMsg] = useState<string | null>(null);
+  const allExpenseCategories = useMemo(
+    () => Array.from(new Set([...EXPENSE_CATEGORIES, ...budgets.map((b) => b.category)])),
+    [budgets]
+  );
 
   const currency = preferences.currency;
   const currentMonthKey = getYearMonthKey();
@@ -413,19 +422,25 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
       .filter((l) => l.category !== 'Mortgage')
       .reduce((s, l) => s + l.monthlyInterest, 0);
 
-  // Registered Room
+  // Registered Room (respects contributedAmount cost basis when provided, plus FHSA)
   const registeredRoom = useMemo(() => {
+    const getContrib = (i: typeof investments[number]) =>
+      parseFloat(i.contributedAmount || i.value) || 0;
     const tfsaUsed = investments
       .filter((i) => i.type === 'tfsa')
-      .reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
+      .reduce((s, i) => s + getContrib(i), 0);
     const rrspUsed = investments
       .filter((i) => i.type === 'rrsp')
-      .reduce((s, i) => s + (parseFloat(i.value) || 0), 0);
+      .reduce((s, i) => s + getContrib(i), 0);
+    const fhsaUsed = investments
+      .filter((i) => i.type === 'fhsa')
+      .reduce((s, i) => s + getContrib(i), 0);
     const tfsaLimit = parseFloat(preferences.registeredLimits?.tfsaRoom || '95000') || 95000;
-    const defaultRrsp = Math.max(32490, Math.round(grossMonthlyIncome * 12 * 0.18));
+    const defaultRrsp = Math.min(32490, Math.round(grossMonthlyIncome * 12 * 0.18));
     const rrspLimit =
-      parseFloat(preferences.registeredLimits?.rrspRoom || String(Math.max(defaultRrsp, rrspUsed))) ||
+      parseFloat(preferences.registeredLimits?.rrspRoom || String(Math.max(defaultRrsp, 1))) ||
       defaultRrsp;
+    const fhsaLimit = parseFloat(preferences.registeredLimits?.fhsaRoom || '40000') || 40000;
     return {
       tfsaUsed,
       tfsaLimit,
@@ -433,6 +448,9 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
       rrspUsed,
       rrspLimit,
       rrspRemaining: Math.max(0, rrspLimit - rrspUsed),
+      fhsaUsed,
+      fhsaLimit,
+      fhsaRemaining: Math.max(0, fhsaLimit - fhsaUsed),
     };
   }, [investments, preferences.registeredLimits, grossMonthlyIncome]);
 
@@ -469,9 +487,12 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
         netWorth,
         cashFlow.monthlyNetCashFlow,
         mortgages,
-        rateOptions
+        rateOptions,
+        new Date(),
+        debts,
+        creditCards
       ),
-    [netWorth, cashFlow.monthlyNetCashFlow, mortgages, rateOptions]
+    [netWorth, cashFlow.monthlyNetCashFlow, mortgages, rateOptions, debts, creditCards]
   );
 
   const enrichedProjection = useMemo(() => {
@@ -1136,6 +1157,34 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
 
         {/* Right Quick Action Pills */}
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={async () => {
+              const todayISO = new Date().toISOString().split('T')[0];
+              await saveNetWorthSnapshot({
+                monthKey: currentMonthKey,
+                dateISO: todayISO,
+                netWorth: Math.round(netWorth),
+                totalAssets: Math.round(totalAssets),
+                totalLiabilities: Math.round(totalDebts),
+                liquidAssets: Math.round(liquidSavings),
+                propertyEquity: Math.round(Math.max(0, totalPropertyValue - totalLiveMortgageBalance)),
+              });
+              setSnapshotSavedMsg(`Saved ${currentMonthKey}`);
+              setTimeout(() => setSnapshotSavedMsg(null), 3000);
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-2xl bg-white dark:bg-[#131722] border border-white/90 dark:border-slate-800 text-[#111827] dark:text-slate-100 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] hover:bg-slate-50 dark:hover:bg-slate-800/80 transition-colors"
+            title="Save a monthly Net Worth checkpoint to track historical progress"
+          >
+            <CheckCircle2 className="w-3.5 h-3.5 text-[#16A34A]" aria-hidden="true" />
+            <span>
+              {snapshotSavedMsg
+                ? snapshotSavedMsg
+                : netWorthSnapshots.length > 0
+                ? `Log Snapshot (${netWorthSnapshots.length})`
+                : 'Log Snapshot'}
+            </span>
+          </button>
           <button
             type="button"
             onClick={() => setShowQuickExpense(true)}
@@ -2181,7 +2230,7 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
                 }
                 className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
               >
-                {EXPENSE_CATEGORIES.map((cat) => (
+                {allExpenseCategories.map((cat) => (
                   <option key={cat} value={cat}>
                     {cat}
                   </option>

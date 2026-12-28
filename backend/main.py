@@ -1,6 +1,7 @@
 """
 Personal Finance Assistant - FastAPI Backend
 """
+from datetime import datetime, timezone
 import os
 import sys
 
@@ -16,14 +17,20 @@ from routers import mortgage, credit_card, debt, income, chat, stocks
 app = FastAPI(
     title="Personal Finance Assistant API",
     description="AI-powered personal finance assistant for mortgage analysis, credit card optimization, and debt payoff planning.",
-    version="1.0.0"
+    version="1.1.0",
 )
 
-# CORS middleware
+raw_origins = (os.getenv("CORS_ORIGINS") or "*").strip()
+allowed_origins = (
+    ["*"]
+    if raw_origins == "*"
+    else [o.strip() for o in raw_origins.split(",") if o.strip()]
+)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=allowed_origins,
+    allow_credentials=(allowed_origins != ["*"]),
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -36,18 +43,27 @@ app.include_router(income.router, prefix="/api/v1/income", tags=["Income"])
 app.include_router(chat.router, prefix="/api/v1/chat", tags=["AI Chat"])
 app.include_router(stocks.router, prefix="/api/v1/stocks", tags=["Stocks"])
 
+
 @app.get("/")
-async def root():
+def root():
     return {
         "message": "Personal Finance Assistant API",
-        "version": "1.0.0",
-        "status": "running"
+        "version": "1.1.0",
+        "status": "running",
     }
 
+
 @app.get("/health")
-async def health_check():
-    return {"status": "healthy", "timestamp": "2026-04-13T05:55:00Z"}
+@app.get("/api/health")
+@app.get("/api/v1/health")
+def health_check():
+    return {
+        "status": "healthy",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    }
+
 
 if __name__ == "__main__":
     import uvicorn
+
     uvicorn.run(app, host="0.0.0.0", port=8000)

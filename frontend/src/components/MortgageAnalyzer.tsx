@@ -369,23 +369,34 @@ const MortgageAnalyzer: React.FC = () => {
   };
 
   const handleSaveProperty = async () => {
-    if (!newProperty.name || !(newProperty.currentBalance || newProperty.originalAmount)) return;
+    const trimmedName = (newProperty.name || '').trim();
+    if (!trimmedName || !(newProperty.propertyValue || newProperty.currentBalance || newProperty.originalAmount)) return;
     const today = new Date().toISOString().split('T')[0];
     const defaultRenewal = new Date(Date.now() + 365 * 5 * 86400000).toISOString().split('T')[0];
     const orig = newProperty.originalAmount || newProperty.currentBalance || '0';
-    const curr = newProperty.currentBalance || orig;
-    const rate = newProperty.interestRate || '5.0';
+    const curr = newProperty.currentBalance ?? orig;
+    const origNum = parseFloat(orig) || 0;
+    const currNum = parseFloat(curr) || 0;
+    const rate = newProperty.interestRate || (currNum <= 0 ? '0' : '5.0');
     const term = newProperty.termMonths || '300';
     const loanType = newProperty.loanType || 'fixed';
-    const computedPmt = calculateMortgagePayment(parseFloat(orig) || 0, parseFloat(rate) || 0, parseInt(term, 10) || 300, loanType);
+    const computedPmt =
+      currNum <= 0 && origNum <= 0
+        ? 0
+        : calculateMortgagePayment(origNum || currNum, parseFloat(rate) || 0, parseInt(term, 10) || 300, loanType);
 
     const payload: Omit<Property, 'id'> = {
-      name: newProperty.name,
-      address: newProperty.address || 'Address not specified',
-      propertyValue: newProperty.propertyValue || orig,
-      currentBalance: curr,
+      name: trimmedName,
+      address: (newProperty.address || '').trim() || 'Address not specified',
+      propertyValue: newProperty.propertyValue || orig || '0',
+      currentBalance: curr || '0',
       interestRate: rate,
-      monthlyPayment: newProperty.monthlyPayment || (computedPmt > 0 ? computedPmt.toFixed(2) : '2500'),
+      monthlyPayment:
+        newProperty.monthlyPayment !== undefined && String(newProperty.monthlyPayment).trim() !== ''
+          ? newProperty.monthlyPayment
+          : computedPmt > 0
+          ? computedPmt.toFixed(2)
+          : '0',
       propertyTaxAnnual: newProperty.propertyTaxAnnual || '0',
       homeInsuranceMonthly: newProperty.homeInsuranceMonthly || '0',
       hoaMonthly: newProperty.hoaMonthly || '0',
@@ -1624,7 +1635,7 @@ const MortgageAnalyzer: React.FC = () => {
                     <AreaChart data={marketForecast}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#94A3B822" />
                       <XAxis dataKey="month" stroke="#64748B" fontSize={12} />
-                      <YAxis domain={[3.5, 6]} stroke="#64748B" fontSize={12} tickFormatter={(v) => `${v}%`} />
+                      <YAxis domain={['auto', 'auto']} stroke="#64748B" fontSize={12} tickFormatter={(v) => `${Number(v).toFixed(1)}%`} />
                       <Tooltip content={<ChartTooltip formatter={(v) => `${v.toFixed(2)}%`} />} />
                       <Legend />
                       <Area type="monotone" dataKey="fixedRate" stroke="#3B82F6" fill="#3B82F625" name="Fixed Rate" />

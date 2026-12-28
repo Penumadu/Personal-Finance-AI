@@ -95,6 +95,11 @@ const BudgetAnalyzer: React.FC = () => {
     removeBudgetCategory,
   } = useFinance();
 
+  const allCategories = useMemo(
+    () => Array.from(new Set([...CATEGORIES, ...budgets.map((b) => b.category)])),
+    [budgets]
+  );
+
   const [newBudgetCat, setNewBudgetCat] = useState('');
   const [newBudgetLimit, setNewBudgetLimit] = useState('');
 
@@ -355,7 +360,29 @@ const BudgetAnalyzer: React.FC = () => {
   const confirmImport = async () => {
     if (importedTransactions.length === 0) return;
     try {
-      await addTransactionsBulk(importedTransactions.map(({ id: _id, ...rest }) => rest));
+      const existingKeys = new Set(
+        transactions.map(
+          (t) =>
+            `${(t.date || '').slice(0, 10)}|${(t.description || '').trim().toLowerCase()}|${(parseFloat(t.amount) || 0).toFixed(2)}`
+        )
+      );
+      const uniqueRows = importedTransactions.filter((tx) => {
+        const key = `${(tx.date || '').slice(0, 10)}|${(tx.description || '').trim().toLowerCase()}|${(parseFloat(tx.amount) || 0).toFixed(2)}`;
+        if (existingKeys.has(key)) return false;
+        existingKeys.add(key);
+        return true;
+      });
+      const skipped = importedTransactions.length - uniqueRows.length;
+      if (uniqueRows.length > 0) {
+        await addTransactionsBulk(uniqueRows.map(({ id: _id, ...rest }) => rest));
+      }
+      if (skipped > 0) {
+        alert(
+          uniqueRows.length > 0
+            ? `Imported ${uniqueRows.length} new transaction(s) and skipped ${skipped} duplicate(s).`
+            : `All ${skipped} transaction(s) were already imported — no duplicates added.`
+        );
+      }
       setShowImportModal(false);
       setImportedTransactions([]);
       setImportStep('upload');
@@ -365,10 +392,21 @@ const BudgetAnalyzer: React.FC = () => {
     }
   };
 
-  const spendingByCategory = CATEGORIES.map((category) => {
-    const txSpent = monthTransactions
-      .filter((tx) => tx.category === category)
-      .reduce((sum, tx) => sum + (parseFloat(tx.amount) || 0), 0);
+  const monthDivisor = useMemo(() => {
+    if (selectedMonth !== 'ALL') return 1;
+    const distinctMonths = new Set(
+      transactions
+        .map((t) => (t.date || '').slice(0, 7))
+        .filter((k) => /^\d{4}-\d{2}$/.test(k))
+    ).size;
+    return Math.max(1, distinctMonths);
+  }, [selectedMonth, transactions]);
+
+  const spendingByCategory = allCategories.map((category) => {
+    const txSpent =
+      monthTransactions
+        .filter((tx) => tx.category === category)
+        .reduce((sum, tx) => sum + (parseFloat(tx.amount) || 0), 0) / monthDivisor;
     const billsSpent = recurringBills
       .filter((b) => b.category === category)
       .reduce((sum, b) => sum + getRecurringBillMonthlyAmount(b), 0);
@@ -380,6 +418,7 @@ const BudgetAnalyzer: React.FC = () => {
   }).filter((item) => item.spent > 0 || item.limit > 0);
 
   const totalBudget = budgets.reduce((sum, b) => sum + (parseFloat(b.limit) || 0), 0);
+  const budgetedOutflows = cashFlow.totalMonthlyExpenses - cashFlow.debtPaymentsMonthly;
 
   return (
     <div className="space-y-6">
@@ -448,11 +487,11 @@ const BudgetAnalyzer: React.FC = () => {
             caption: 'monthly limits',
           },
           {
-            label: totalBudget - cashFlow.totalMonthlyExpenses < 0 ? 'Over Budget' : 'Budget Headroom',
-            value: formatMoney(Math.abs(totalBudget - cashFlow.totalMonthlyExpenses), currency),
-            badge: totalBudget > 0 ? `${((cashFlow.totalMonthlyExpenses / totalBudget) * 100).toFixed(0)}% used` : '0%',
-            badgeTone: totalBudget - cashFlow.totalMonthlyExpenses < 0 ? 'down' : 'up',
-            caption: totalBudget - cashFlow.totalMonthlyExpenses < 0 ? 'exceeded cap' : 'remaining room',
+            label: totalBudget - budgetedOutflows < 0 ? 'Over Budget' : 'Budget Headroom',
+            value: formatMoney(Math.abs(totalBudget - budgetedOutflows), currency),
+            badge: totalBudget > 0 ? `${((budgetedOutflows / totalBudget) * 100).toFixed(0)}% used` : '0%',
+            badgeTone: totalBudget - budgetedOutflows < 0 ? 'down' : 'up',
+            caption: totalBudget - budgetedOutflows < 0 ? 'exceeded cap' : 'remaining room',
           },
         ]}
       />
@@ -753,9 +792,10 @@ const BudgetAnalyzer: React.FC = () => {
         });
 
         const exportCsv = () => {
+          const csvCell = (val: unknown) => `"${String(val ?? '').replace(/"/g, '""')}"`;
           const rows = [
             ['Date', 'Description', 'Category', 'Amount'],
-            ...filteredTransactions.map((t) => [t.date, `"${t.description.replace(/"/g, '""')}"`, t.category, t.amount]),
+            ...filteredTransactions.map((t) => [csvCell(t.date), csvCell(t.description), csvCell(t.category), csvCell(t.amount)]),
           ];
           const csv = rows.map((r) => r.join(',')).join('\n');
           const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -786,7 +826,7 @@ const BudgetAnalyzer: React.FC = () => {
                 className="px-3 py-2 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl"
               >
                 <option value="ALL">All Categories</option>
-                {CATEGORIES.map((cat) => (
+                {allCategories.map((cat) => (
                   <option key={cat} value={cat}>
                     {cat}
                   </option>
@@ -1066,7 +1106,7 @@ const BudgetAnalyzer: React.FC = () => {
               onChange={(e) => setNewTx({ ...newTx, category: e.target.value })}
               className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
             >
-              {CATEGORIES.map((cat) => (
+              {allCategories.map((cat) => (
                 <option key={cat} value={cat}>
                   {cat}
                 </option>
@@ -1124,7 +1164,7 @@ const BudgetAnalyzer: React.FC = () => {
                 onChange={(e) => setNewBill({ ...newBill, category: e.target.value })}
                 className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl outline-none"
               >
-                {CATEGORIES.map((cat) => (
+                {allCategories.map((cat) => (
                   <option key={cat} value={cat}>
                     {cat}
                   </option>
@@ -1183,14 +1223,30 @@ const BudgetAnalyzer: React.FC = () => {
 
       {/* CSV Statement Import Modal */}
       {showImportModal && (
-        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+        <div
+          className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center z-[60] p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setShowImportModal(false);
+              setImportStep('upload');
+              setImportedTransactions([]);
+            }
+          }}
+        >
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
             <div className="p-6 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
               <div>
                 <h3 className="text-xl font-bold text-slate-900 dark:text-white">Import Credit Card Statements</h3>
                 <p className="text-sm text-slate-500 dark:text-slate-400">Upload CSV files to automatically categorize transactions</p>
               </div>
-              <button onClick={() => setShowImportModal(false)} className="text-slate-400 hover:text-slate-600 p-2">
+              <button
+                onClick={() => {
+                  setShowImportModal(false);
+                  setImportStep('upload');
+                  setImportedTransactions([]);
+                }}
+                className="text-slate-400 hover:text-slate-600 p-2"
+              >
                 <X className="w-6 h-6" />
               </button>
             </div>
@@ -1266,7 +1322,7 @@ const BudgetAnalyzer: React.FC = () => {
                                 }}
                                 className="bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded px-2 py-1 text-xs"
                               >
-                                {CATEGORIES.map((cat) => (
+                                {allCategories.map((cat) => (
                                   <option key={cat} value={cat}>
                                     {cat}
                                   </option>
@@ -1288,8 +1344,14 @@ const BudgetAnalyzer: React.FC = () => {
             <div className="p-6 border-t border-slate-100 dark:border-slate-800 flex justify-between gap-4">
               <button
                 onClick={() => {
-                  setImportStep('upload');
-                  setImportedTransactions([]);
+                  if (importStep === 'review') {
+                    setImportStep('upload');
+                    setImportedTransactions([]);
+                  } else {
+                    setShowImportModal(false);
+                    setImportStep('upload');
+                    setImportedTransactions([]);
+                  }
                 }}
                 className="px-4 py-2 text-slate-600 dark:text-slate-300 hover:text-slate-900 font-medium"
               >
