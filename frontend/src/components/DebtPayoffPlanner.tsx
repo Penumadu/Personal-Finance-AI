@@ -580,6 +580,7 @@ const DebtPayoffPlanner: React.FC<DebtPayoffPlannerProps> = ({ initialTab = 'pay
             badge: `${combinedDebts.length} acct${combinedDebts.length === 1 ? '' : 's'}`,
             badgeTone: 'purple',
             caption: `Loans ${formatMoney(totalLoanDebt, currency)} · Cards ${formatMoney(totalCardDebt, currency)}`,
+            info: 'Total combined balance across all credit cards, car loans, student loans, personal loans, LOCs, and HELOCs.',
           },
           {
             label: 'Credit Utilization',
@@ -587,6 +588,7 @@ const DebtPayoffPlanner: React.FC<DebtPayoffPlannerProps> = ({ initialTab = 'pay
             badge: overallUtilization <= 30 ? 'Healthy' : 'High',
             badgeTone: overallUtilization <= 30 ? 'up' : 'down',
             caption: `limit ${formatMoney(totalCardLimit, currency)}`,
+            info: 'Total revolving credit card balances divided by combined credit limits. Keeping utilization under 30% helps protect your credit score.',
           },
           {
             label: 'Weighted Card APR',
@@ -594,6 +596,7 @@ const DebtPayoffPlanner: React.FC<DebtPayoffPlannerProps> = ({ initialTab = 'pay
             badge: `${formatMoney((totalCardDebt * weightedCardApr) / 100 / 12, currency)}/mo`,
             badgeTone: weightedCardApr > 15 ? 'down' : 'neutral',
             caption: 'interest burn',
+            info: 'Balance-weighted average annual interest rate across your credit cards and the estimated monthly interest cost.',
           },
           {
             label: 'Required Minimums',
@@ -601,6 +604,7 @@ const DebtPayoffPlanner: React.FC<DebtPayoffPlannerProps> = ({ initialTab = 'pay
             badge: `Max ${formatMoney(maxAffordableDebtBudget, currency)}`,
             badgeTone: 'neutral',
             caption: 'sustainable budget',
+            info: 'Minimum monthly payments required across all non-mortgage loans and credit cards.',
           },
         ]}
       />
@@ -609,6 +613,7 @@ const DebtPayoffPlanner: React.FC<DebtPayoffPlannerProps> = ({ initialTab = 'pay
       {combinedDebts.length > 0 && (
         <BentoChannelBarsCard
           title="Non-Mortgage Balances Ranked by APR"
+          info="Lists active loans and credit cards sorted from highest APR to lowest — paying down the top bars first (Avalanche) saves the most interest."
           currency={currency}
           insightNote={
             <>

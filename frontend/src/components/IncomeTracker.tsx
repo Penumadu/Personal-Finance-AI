@@ -226,6 +226,7 @@ const IncomeTracker: React.FC = () => {
             badge: `${totalGrossMonthly > 0 ? ((totalNetMonthly / totalGrossMonthly) * 100).toFixed(1) : '100.0'}%`,
             badgeTone: 'up',
             caption: 'net retention',
+            info: 'Total monthly after-tax income across all sources. After-Tax streams are counted at 100%; Pre-Tax streams deduct their configured tax rate.',
           },
           {
             label: 'Annual Take-Home',
@@ -233,6 +234,7 @@ const IncomeTracker: React.FC = () => {
             badge: `${sources.length} stream${sources.length === 1 ? '' : 's'}`,
             badgeTone: 'purple',
             caption: 'after-tax run rate',
+            info: 'Annualized take-home cash flow (12 × Monthly Take-Home) across all active household income streams.',
           },
           {
             label: 'Monthly Gross Income',
@@ -240,6 +242,7 @@ const IncomeTracker: React.FC = () => {
             badge: preferences.useNetIncome ? 'Net active' : 'Gross active',
             badgeTone: 'neutral',
             caption: `${formatMoney(totalGrossMonthly * 12, currency)}/yr`,
+            info: 'Total pre-tax monthly household income used by lenders to calculate GDS and TDS ratios.',
           },
           {
             label: 'Est. Monthly Tax',
@@ -247,6 +250,7 @@ const IncomeTracker: React.FC = () => {
             badge: `${totalGrossMonthly > 0 ? ((totalTaxMonthly / totalGrossMonthly) * 100).toFixed(1) : '0.0'}%`,
             badgeTone: totalTaxMonthly > 0 ? 'down' : 'neutral',
             caption: 'blended tax rate',
+            info: 'Estimated monthly tax withheld on Pre-Tax income sources based on each stream’s tax rate (or your default tax rate).',
           },
         ]}
       />
@@ -256,6 +260,7 @@ const IncomeTracker: React.FC = () => {
         <BentoFunnelCard
           className="lg:col-span-7"
           title="Gross-to-Paycheque Conversion Funnel"
+          info="Breaks down your Gross Monthly Income into Net Monthly, Bi-Weekly (26/yr), and Weekly (52/yr) take-home pay."
           insightNote={
             <>
               Blended tax deduction across {sources.length} source{sources.length === 1 ? '' : 's'} is{' '}
@@ -305,6 +310,7 @@ const IncomeTracker: React.FC = () => {
         <BentoChannelBarsCard
           className="lg:col-span-5"
           title="Net Pay by Stream"
+          info="Shows each income stream’s monthly take-home contribution and percentage share of total household net pay. Click any bar to edit."
           currency={currency}
           emptyText="No income streams added yet."
           rows={sources.slice(0, 5).map((src) => {

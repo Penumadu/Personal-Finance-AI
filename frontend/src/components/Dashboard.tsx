@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { Modal } from './ui/Modal';
 import { ChartTooltip } from './ui/ChartTooltip';
+import { InfoTooltip } from './ui/InfoTooltip';
 import { useAuth } from '../context/AuthContext';
 import { useFinance } from '../context/FinanceContext';
 import { useConfirm } from '../context/ConfirmContext';
@@ -1373,6 +1374,12 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
                 <h3 className="text-[17px] font-heading font-semibold text-[#111827] dark:text-white tracking-[-0.015em] truncate">
                   Wealth Trajectory
                 </h3>
+                <InfoTooltip
+                  title="Wealth Trajectory"
+                  text="12-month projected net worth path comparing your Expected growth (including portfolio returns and equity build) against your Baseline savings path."
+                  align="left"
+                  side="bottom"
+                />
               </div>
               <div className="flex items-center gap-1.5 text-slate-400">
                 <button
@@ -1531,6 +1538,16 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
                     ? 'Cash-Flow Conversion Breakdown'
                     : 'Balance Sheet Equity Breakdown'}
                 </h3>
+                <InfoTooltip
+                  title={funnelMode === 'cashflow' ? 'Cash-Flow Conversion' : 'Balance Sheet Equity'}
+                  text={
+                    funnelMode === 'cashflow'
+                      ? 'Shows how gross monthly income steps down through estimated tax, housing & debt, and living costs into retained monthly surplus.'
+                      : 'Shows how Total Assets step down through Mortgage Debt and Non-Mortgage Debt into your Net Worth.'
+                  }
+                  align="left"
+                  side="bottom"
+                />
                 <div className="inline-flex p-0.5 rounded-xl bg-[#F4F5F8] dark:bg-slate-800 text-[11px]">
                   <button
                     type="button"
@@ -1663,6 +1680,12 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
                 <h3 className="text-[17px] font-heading font-semibold text-[#111827] dark:text-white tracking-[-0.015em] truncate">
                   Goal &amp; Solvency Tracking
                 </h3>
+                <InfoTooltip
+                  title="Goal & Solvency Tracking"
+                  text="Tracks your household savings/investment goals alongside key solvency guardrails (Emergency Runway, GDS, TDS, and Credit Utilization). Click any folder tab to filter."
+                  align="left"
+                  side="bottom"
+                />
               </div>
               <div className="flex items-center gap-1 text-slate-400">
                 <button
@@ -1963,7 +1986,15 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
                 className="text-left sm:pr-6 group"
               >
                 <span className="text-[13px] font-medium text-slate-500 dark:text-slate-400 flex items-center justify-between">
-                  <span>Household Net Worth</span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span>Household Net Worth</span>
+                    <InfoTooltip
+                      title="Household Net Worth"
+                      text="Total Assets (Investments + Property Value) minus Total Liabilities (Live Mortgages, Loans, and Credit Cards)."
+                      align="left"
+                      side="bottom"
+                    />
+                  </span>
                   <ArrowUpRight className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 transition-opacity text-slate-400" />
                 </span>
                 <p className="text-[30px] xl:text-[34px] font-normal tracking-[-0.03em] text-[#111827] dark:text-white tabular-nums leading-tight mt-2">
@@ -1984,7 +2015,15 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
                 className="text-left pt-4 sm:pt-0 sm:px-6 group"
               >
                 <span className="text-[13px] font-medium text-slate-500 dark:text-slate-400 flex items-center justify-between">
-                  <span>{cashFlow.isDeficit ? 'Monthly Deficit' : 'Monthly Surplus'}</span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span>{cashFlow.isDeficit ? 'Monthly Deficit' : 'Monthly Surplus'}</span>
+                    <InfoTooltip
+                      title={cashFlow.isDeficit ? 'Monthly Deficit' : 'Monthly Surplus'}
+                      text="Monthly income (After-Tax or Pre-Tax per your toggle) minus housing, debt minimums, recurring bills, and variable spending for the selected month."
+                      align="center"
+                      side="bottom"
+                    />
+                  </span>
                   <ArrowUpRight className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 transition-opacity text-slate-400" />
                 </span>
                 <p className="text-[30px] xl:text-[34px] font-normal tracking-[-0.03em] text-[#111827] dark:text-white tabular-nums leading-tight mt-2">
@@ -2012,7 +2051,15 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
                 className="text-left pt-4 sm:pt-0 sm:pl-6 group"
               >
                 <span className="text-[13px] font-medium text-slate-500 dark:text-slate-400 flex items-center justify-between">
-                  <span>Portfolio &amp; Stocks</span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span>Portfolio &amp; Stocks</span>
+                    <InfoTooltip
+                      title="Portfolio & Stocks"
+                      text="Total value of all investment and cash savings accounts, plus today’s live stock/ETF move or weighted annual return."
+                      align="right"
+                      side="bottom"
+                    />
+                  </span>
                   <ArrowUpRight className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 transition-opacity text-slate-400" />
                 </span>
                 <p className="text-[30px] xl:text-[34px] font-normal tracking-[-0.03em] text-[#111827] dark:text-white tabular-nums leading-tight mt-2">
@@ -2056,6 +2103,12 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
                     ? 'Assets by Class'
                     : 'Interest by Liability'}
                 </h3>
+                <InfoTooltip
+                  title="Allocation by Channel"
+                  text="Switch between Monthly Outflows, Asset Classes, and Monthly Interest Cost by Liability. Click any bar to jump directly to that module."
+                  align="left"
+                  side="bottom"
+                />
               </div>
                   <div className="flex items-center gap-1 text-slate-400">
                     <button
@@ -2253,6 +2306,12 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
                 <h3 className="text-[15px] sm:text-[16px] font-heading font-semibold text-[#111827] dark:text-white tracking-[-0.015em] whitespace-nowrap truncate">
                   CFO Priority Brief
                 </h3>
+                <InfoTooltip
+                  title="CFO Priority Brief"
+                  text="Highest-ROI financial actions ranked by urgency, plus upcoming mortgage renewals and recurring bills due in the next 30 days."
+                  align="right"
+                  side="bottom"
+                />
               </div>
                   <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#F4F5F8] dark:bg-slate-800 text-slate-600 dark:text-slate-300 tabular-nums whitespace-nowrap shrink-0">
                     -{formatMoney(totalMonthlyInterestBurn, currency)}/mo int

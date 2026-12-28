@@ -562,6 +562,7 @@ const MortgageAnalyzer: React.FC = () => {
             badge: `${properties.length} home${properties.length === 1 ? '' : 's'}`,
             badgeTone: 'purple',
             caption: `${totalPortfolioValue > 0 ? ((totalEquity / totalPortfolioValue) * 100).toFixed(1) : '0.0'}% equity`,
+            info: 'Combined estimated market value of all tracked primary residences and rental properties.',
           },
           {
             label: 'Live Mortgage Debt',
@@ -569,6 +570,7 @@ const MortgageAnalyzer: React.FC = () => {
             badge: `${weightedAvgRate.toFixed(2)}% avg`,
             badgeTone: 'neutral',
             caption: `${formatMoney(totalAllOutstandingLoans, currency)} all debt`,
+            info: 'Auto-amortized mortgage balance as of today, accounting for payments made since your balance-as-of date and any BoC Prime rate shifts.',
           },
           {
             label: 'Live Home Equity',
@@ -576,6 +578,7 @@ const MortgageAnalyzer: React.FC = () => {
             badge: `${totalPortfolioValue > 0 ? ((totalEquity / totalPortfolioValue) * 100).toFixed(1) : '0.0'}%`,
             badgeTone: totalEquity >= 0 ? 'up' : 'down',
             caption: 'unlocked value',
+            info: 'Estimated ownership stake across your properties (Total Property Value minus Live Mortgage Balance).',
           },
           {
             label: 'Net Home Carry / Mo',
@@ -583,6 +586,7 @@ const MortgageAnalyzer: React.FC = () => {
             badge: homeCarrying.netCarryingCostMonthly <= 0 ? 'Cash Positive' : `Rent +${formatMoney(homeCarrying.rentalIncomeMonthly, currency)}`,
             badgeTone: homeCarrying.netCarryingCostMonthly <= 0 ? 'up' : 'neutral',
             caption: 'after rental offset',
+            info: 'Full monthly PITI + HOA carrying costs across all properties minus monthly rental income.',
           },
         ]}
       />
@@ -592,6 +596,7 @@ const MortgageAnalyzer: React.FC = () => {
         <BentoFunnelCard
           className="lg:col-span-7"
           title="Property Value-to-Equity Breakdown"
+          info="Compares total property market value against live amortized mortgage debt and unlocked home equity."
           insightNote={
             <>
               Across {properties.length} propert{properties.length === 1 ? 'y' : 'ies'}, your live LTV is{' '}
@@ -642,6 +647,7 @@ const MortgageAnalyzer: React.FC = () => {
         <BentoChannelBarsCard
           className="lg:col-span-5"
           title="Balance by Mortgage"
+          info="Compares the live amortized remaining mortgage balance across each tracked property. Click a bar to inspect that property."
           currency={currency}
           emptyText="No properties added yet."
           rows={properties.slice(0, 5).map((p) => {

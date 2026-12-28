@@ -964,6 +964,7 @@ const InvestmentsTracker: React.FC = () => {
             badge: `${investments.length} acct${investments.length === 1 ? '' : 's'}`,
             badgeTone: 'purple',
             caption: 'investable capital',
+            info: 'Total value across all registered (TFSA, RRSP, FHSA, RESP), non-registered, corporate, and liquid cash savings accounts.',
           },
           {
             label: 'Stocks & ETFs Value',
@@ -971,6 +972,7 @@ const InvestmentsTracker: React.FC = () => {
             badge: `${allHoldings.length} ticker${allHoldings.length === 1 ? '' : 's'}`,
             badgeTone: 'neutral',
             caption: lastSyncTs ? `Synced ${new Date(lastSyncTs).toLocaleDateString()}` : 'Not synced yet',
+            info: 'Combined live market value of all individual stock and ETF ticker holdings linked inside your investment accounts.',
             onClick: () => setActiveTab('holdings'),
           },
           {
@@ -982,6 +984,7 @@ const InvestmentsTracker: React.FC = () => {
                 : '0.00%',
             badgeTone: totalStockDayChange >= 0 ? 'up' : 'down',
             caption: 'daily move',
+            info: 'Estimated single-day dollar and percentage change across your tracked stock & ETF holdings compared to previous market close.',
           },
           {
             label: 'Weighted Return',
@@ -989,6 +992,7 @@ const InvestmentsTracker: React.FC = () => {
             badge: `YTD ${formatMoney(totalYTD, currency)}`,
             badgeTone: totalYTD >= 0 ? 'up' : 'down',
             caption: 'expected yield',
+            info: 'Balance-weighted expected annual return rate across your portfolio, plus estimated year-to-date dollar gain.',
           },
         ]}
       />
@@ -999,6 +1003,7 @@ const InvestmentsTracker: React.FC = () => {
           <BentoChannelBarsCard
             className="lg:col-span-6"
             title="Portfolio by Account Type"
+            info="Shows how your total investable capital is split across registered (TFSA, RRSP, FHSA, RESP), non-registered, corporate, and cash accounts."
             currency={currency}
             onExpand={() => setActiveTab('breakdown')}
             rows={getAllocationData()

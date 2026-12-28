@@ -168,6 +168,7 @@ export const BentoFunnelCard: React.FC<{
   stages: BentoFunnelStage[];
   insightNote?: React.ReactNode;
   headerRight?: React.ReactNode;
+  info?: string;
   onExpand?: () => void;
   className?: string;
   columnHeightClass?: string;
@@ -176,6 +177,7 @@ export const BentoFunnelCard: React.FC<{
   stages,
   insightNote,
   headerRight,
+  info,
   onExpand,
   className = '',
   columnHeightClass = 'h-[196px]',
@@ -186,10 +188,11 @@ export const BentoFunnelCard: React.FC<{
     <section className={`saas-card p-6 flex flex-col ${className}`}>
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-[16px] sm:text-[17px] font-heading font-semibold text-[#111827] dark:text-white tracking-[-0.015em]">
               {title}
             </h3>
+            {info && <InfoTooltip title={title} text={info} align="left" side="bottom" />}
             {headerRight}
           </div>
           <div className="flex items-center gap-1 text-slate-400">
@@ -468,6 +471,7 @@ export const BentoChannelBarsCard: React.FC<{
   currency?: string;
   insightNote?: React.ReactNode;
   headerRight?: React.ReactNode;
+  info?: string;
   onExpand?: () => void;
   emptyText?: string;
   className?: string;
@@ -477,6 +481,7 @@ export const BentoChannelBarsCard: React.FC<{
   currency = 'CAD',
   insightNote,
   headerRight,
+  info,
   onExpand,
   emptyText = 'No entries available.',
   className = '',
@@ -499,10 +504,11 @@ export const BentoChannelBarsCard: React.FC<{
     <section className={`saas-card p-6 flex flex-col ${className}`}>
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-[16px] sm:text-[17px] font-heading font-semibold text-[#111827] dark:text-white tracking-[-0.015em]">
               {title}
             </h3>
+            {info && <InfoTooltip title={title} text={info} align="left" side="bottom" />}
             {headerRight}
           </div>
           <div className="flex items-center gap-1 text-slate-400">

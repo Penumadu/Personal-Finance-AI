@@ -510,6 +510,7 @@ const BudgetAnalyzer: React.FC = () => {
             badge: `${Math.abs(cashFlow.savingsRate).toFixed(1)}%`,
             badgeTone: cashFlow.isDeficit ? 'down' : 'up',
             caption: `${formatMonthKeyLabel(selectedMonth)}`,
+            info: 'Remaining monthly cash flow after housing, debt minimums, recurring bills, and logged variable transactions for the selected month.',
           },
           {
             label: 'Total Monthly Outflows',
@@ -517,6 +518,7 @@ const BudgetAnalyzer: React.FC = () => {
             badge: `${cashFlow.effectiveIncomeUsed > 0 ? ((cashFlow.totalMonthlyExpenses / cashFlow.effectiveIncomeUsed) * 100).toFixed(0) : '0'}%`,
             badgeTone: 'neutral',
             caption: 'of monthly income',
+            info: 'Sum of monthly housing carrying costs, debt minimum payments, recurring family bills, and variable transactions.',
           },
           {
             label: 'Total Budget Cap',
@@ -524,6 +526,7 @@ const BudgetAnalyzer: React.FC = () => {
             badge: `${budgets.length} guardrails`,
             badgeTone: 'purple',
             caption: 'monthly limits',
+            info: 'Combined monthly spending ceiling across all your configured budget categories.',
           },
           {
             label: totalBudget - budgetedOutflows < 0 ? 'Over Budget' : 'Budget Headroom',
@@ -531,6 +534,7 @@ const BudgetAnalyzer: React.FC = () => {
             badge: totalBudget > 0 ? `${((budgetedOutflows / totalBudget) * 100).toFixed(0)}% used` : '0%',
             badgeTone: totalBudget - budgetedOutflows < 0 ? 'down' : 'up',
             caption: totalBudget - budgetedOutflows < 0 ? 'exceeded cap' : 'remaining room',
+            info: 'Difference between your total monthly budget cap and actual spending across budgeted categories this month.',
           },
         ]}
       />
@@ -553,6 +557,7 @@ const BudgetAnalyzer: React.FC = () => {
             <BentoFunnelCard
               className="lg:col-span-7"
               title="Monthly Income-to-Surplus Funnel"
+              info="Visualizes how your monthly income steps down through essential fixed costs and discretionary spending into net surplus or deficit."
               onExpand={() => setActiveTab('bills')}
               insightNote={
                 <>
@@ -714,6 +719,7 @@ const BudgetAnalyzer: React.FC = () => {
             <div className="lg:col-span-5">
               <BentoChannelBarsCard
                 title="Spend by Category"
+                info="Ranks your top spending categories for the selected month (combining housing, recurring bills, and logged transactions). Click a bar to filter transactions."
                 currency={currency}
                 onExpand={() => setActiveTab('transactions')}
                 emptyText="No expenses recorded for this period."

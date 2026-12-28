@@ -231,6 +231,7 @@ const FamilySummary: React.FC<FamilySummaryProps> = ({ onNavigate }) => {
             badge: `${totalAssets > 0 ? Math.max(0, ((totalAssets - totalLiabilities) / totalAssets) * 100).toFixed(1) : '0.0'}%`,
             badgeTone: netWorth >= 0 ? 'up' : 'down',
             caption: 'equity ratio',
+            info: 'Total household Assets (Properties + Investments & Cash) minus Total Liabilities (Live Mortgages, Loans & Credit Cards).',
           },
           {
             label: cashFlow.isDeficit ? 'Monthly Deficit' : 'Monthly Surplus',
@@ -238,6 +239,7 @@ const FamilySummary: React.FC<FamilySummaryProps> = ({ onNavigate }) => {
             badge: `${Math.abs(cashFlow.savingsRate).toFixed(1)}%`,
             badgeTone: cashFlow.isDeficit ? 'down' : 'up',
             caption: `${formatMoney(cashFlow.annualNetCashFlow, currency)}/yr`,
+            info: 'Monthly income minus all housing, debt minimums, recurring bills, and current-month spending.',
           },
           {
             label: 'Total Assets',
@@ -245,6 +247,7 @@ const FamilySummary: React.FC<FamilySummaryProps> = ({ onNavigate }) => {
             badge: `${mortgages.length + investments.length} accts`,
             badgeTone: 'purple',
             caption: `Homes + Portfolio`,
+            info: 'Combined estimated market value of all tracked properties, registered/non-registered investments, and cash savings.',
           },
           {
             label: 'Total Liabilities',
@@ -252,6 +255,7 @@ const FamilySummary: React.FC<FamilySummaryProps> = ({ onNavigate }) => {
             badge: `${totalAssets > 0 ? ((totalLiabilities / totalAssets) * 100).toFixed(1) : '0.0'}%`,
             badgeTone: totalLiabilities / Math.max(1, totalAssets) <= 0.6 ? 'neutral' : 'down',
             caption: 'debt-to-asset',
+            info: 'Combined live amortized mortgage balances, personal/car/student loans, LOCs, and credit card balances.',
           },
         ]}
       />
@@ -261,6 +265,7 @@ const FamilySummary: React.FC<FamilySummaryProps> = ({ onNavigate }) => {
         <BentoFunnelCard
           className="lg:col-span-7"
           title="Balance Sheet Equity Breakdown"
+          info="Steps down from Total Assets through Mortgages, Loans/LOCs, and Credit Cards to show your Net Worth."
           onExpand={() => onNavigate?.('mortgage')}
           insightNote={
             <>
@@ -309,6 +314,7 @@ const FamilySummary: React.FC<FamilySummaryProps> = ({ onNavigate }) => {
         <BentoChannelBarsCard
           className="lg:col-span-5"
           title="Outflow by Channel"
+          info="Breaks down your monthly household outflows across Housing, Recurring Bills, Debt Minimums, and Variable Spending."
           currency={currency}
           onExpand={() => onNavigate?.('budget')}
           rows={[
