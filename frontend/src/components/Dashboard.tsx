@@ -2048,7 +2048,7 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
               <button
                 type="button"
                 onClick={() => onNavigate?.('investments')}
-                className="text-left pt-4 sm:pt-0 sm:pl-6 group"
+                className="text-left pt-4 sm:pt-0 sm:pl-6 sm:pr-5 group"
               >
                 <span className="text-[13px] font-medium text-slate-500 dark:text-slate-400 flex items-center justify-between">
                   <span className="inline-flex items-center gap-1.5">
@@ -2296,7 +2296,7 @@ const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
         <section
           {...getWidgetDragProps('priority-brief')}
           style={{ order: widgetOrderIndex['priority-brief'] ?? 5 }}
-          className={`saas-card p-5 sm:p-6 lg:col-span-4 flex flex-col gap-4 cursor-grab active:cursor-grabbing ${getWidgetDragClassName('priority-brief')}`}
+          className={`saas-card p-5 sm:p-6 lg:col-span-4 flex flex-col justify-between gap-4 cursor-grab active:cursor-grabbing ${getWidgetDragClassName('priority-brief')}`}
         >
           {/* Top: Priority Action */}
           <div className="space-y-3">

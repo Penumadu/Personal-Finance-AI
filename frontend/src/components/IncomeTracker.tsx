@@ -255,8 +255,8 @@ const IncomeTracker: React.FC = () => {
         ]}
       />
 
-      {/* Outcrowd Income Tax Funnel + Striped Purple Stream Channel Chart */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      {/* Outcrowd Income Tax Funnel + Multi-Color Stream Channel Chart */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         <BentoFunnelCard
           className="lg:col-span-7"
           title="Gross-to-Paycheque Conversion Funnel"
@@ -507,7 +507,7 @@ const IncomeTracker: React.FC = () => {
           ) : undefined
         }
       >
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
           {orderedSources.map((source) => {
             const b = getIncomeItemTaxBreakdown(source, effectiveTaxRate, true);
             const isAfterTax = b.taxType === 'after_tax';
@@ -515,7 +515,7 @@ const IncomeTracker: React.FC = () => {
               <div
                 key={source.id}
                 {...getIncomeDragProps(source.id)}
-                className={`p-4 bg-slate-50/80 dark:bg-slate-800/50 rounded-xl border border-slate-200/90 dark:border-slate-700/80 relative group ${
+                className={`p-4 bg-slate-50/80 dark:bg-slate-800/50 rounded-xl border border-slate-200/90 dark:border-slate-700/80 relative group flex flex-col justify-between ${
                   sources.length > 1 ? 'cursor-grab active:cursor-grabbing' : ''
                 } ${getIncomeDragClassName(source.id)}`}
               >

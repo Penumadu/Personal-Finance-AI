@@ -591,8 +591,8 @@ const MortgageAnalyzer: React.FC = () => {
         ]}
       />
 
-      {/* Outcrowd Home Equity Funnel + Striped Purple Property Debt Channels */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      {/* Outcrowd Home Equity Funnel + Multi-Color Property Debt Channels */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         <BentoFunnelCard
           className="lg:col-span-7"
           title="Property Value-to-Equity Breakdown"
@@ -1144,7 +1144,7 @@ const MortgageAnalyzer: React.FC = () => {
                     </div>
 
                     {/* Bold Highlighted Key Mortgage Terms: Rate, Payment & Renewal */}
-                    <div className="mt-3 grid grid-cols-3 gap-1.5 text-xs">
+                    <div className="mt-3 grid grid-cols-3 gap-1.5 text-xs items-stretch">
                       <div className="px-2.5 py-2 rounded-lg bg-indigo-50/90 dark:bg-indigo-950/50 border border-indigo-200/80 dark:border-indigo-800/70">
                         <span className="block text-[10px] font-semibold uppercase tracking-wide text-indigo-600 dark:text-indigo-300">
                           Rate

@@ -997,9 +997,9 @@ const InvestmentsTracker: React.FC = () => {
         ]}
       />
 
-      {/* Outcrowd Striped-Purple Portfolio Allocation + Registered Room Dot Sliders */}
+      {/* Portfolio Allocation + Registered Room Dot Sliders */}
       {investments.length > 0 && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
           <BentoChannelBarsCard
             className="lg:col-span-6"
             title="Portfolio by Account Type"

@@ -185,7 +185,7 @@ export const BentoFunnelCard: React.FC<{
   const [showNote, setShowNote] = useState(false);
 
   return (
-    <section className={`saas-card p-6 flex flex-col ${className}`}>
+    <section className={`saas-card p-6 flex flex-col justify-between h-full ${className}`}>
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -230,7 +230,7 @@ export const BentoFunnelCard: React.FC<{
         )}
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5 mt-5">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5 mt-auto pt-5">
         {stages.map((stage, idx) => {
           const baseline = stage.isBaseline ?? idx === 0;
           const clampedH = Math.max(20, Math.min(100, stage.heightPct));
@@ -501,7 +501,7 @@ export const BentoChannelBarsCard: React.FC<{
   const activeIdx = hoveredIdx !== null && hoveredIdx < rows.length ? hoveredIdx : bestIdx;
 
   return (
-    <section className={`saas-card p-6 flex flex-col ${className}`}>
+    <section className={`saas-card p-6 flex flex-col justify-between h-full ${className}`}>
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">

@@ -25,8 +25,8 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
   actions,
 }) => {
   return (
-    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-      <div className="flex items-center gap-3.5 min-w-0">
+    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-0.5">
+      <div className="flex items-start sm:items-center gap-3.5 min-w-0">
         <div
           className={`w-11 h-11 rounded-2xl bg-white dark:bg-[#131722] border border-white/90 dark:border-slate-800 shadow-[0_6px_20px_-6px_rgba(15,23,42,0.08)] flex items-center justify-center shrink-0 ${ACCENT_ICON_COLOR[accent]}`}
           aria-hidden="true"

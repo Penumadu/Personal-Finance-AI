@@ -524,8 +524,8 @@ const AIInsights: React.FC<AIInsightsProps> = ({ onNavigate }) => {
         ]}
       />
 
-      {/* Interactive Household What-If Simulator + Live Hatched Vermilion Funnel */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      {/* Interactive Household What-If Simulator + Live Multi-Color Funnel */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         <Card
           className="lg:col-span-6"
           title="Interactive Household What-If Simulator"
@@ -817,7 +817,7 @@ const AIInsights: React.FC<AIInsightsProps> = ({ onNavigate }) => {
       })()}
 
       {/* Recommendations Bento Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 items-stretch">
         {suggestions.length > 0 ? (
           suggestions
             .filter((s) => {
@@ -829,8 +829,9 @@ const AIInsights: React.FC<AIInsightsProps> = ({ onNavigate }) => {
             .map((suggestion) => (
             <Card
               key={suggestion.id}
+              className="h-full"
             >
-              <div className="flex items-start gap-3.5">
+              <div className="flex items-start gap-3.5 h-full">
                 <div
                   className={`p-2.5 rounded-xl shrink-0 ${
                     suggestion.type === 'critical'
@@ -844,7 +845,7 @@ const AIInsights: React.FC<AIInsightsProps> = ({ onNavigate }) => {
                 >
                   <suggestion.icon className="w-5 h-5" />
                 </div>
-                <div className="flex-1 min-w-0">
+                <div className="flex-1 min-w-0 flex flex-col h-full">
                   <span
                     className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
                       suggestion.type === 'critical'
@@ -906,7 +907,7 @@ const AIInsights: React.FC<AIInsightsProps> = ({ onNavigate }) => {
                     </ol>
                   )}
 
-                  <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800">
+                  <div className="mt-auto pt-4 border-t border-slate-100 dark:border-slate-800">
                     <div className="flex items-center justify-between mb-3">
                       <span className="text-xs font-semibold text-slate-400">Impact</span>
                       <span className="text-xs font-bold tabular-nums text-slate-900 dark:text-white">

@@ -737,7 +737,7 @@ const DebtPayoffPlanner: React.FC<DebtPayoffPlannerProps> = ({ initialTab = 'pay
                 </div>
               }
             >
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
                 {orderedDebts.map((debt) => {
                   const cat = inferLoanType(debt);
                   const meta = LOAN_TYPE_META[cat];
@@ -751,7 +751,7 @@ const DebtPayoffPlanner: React.FC<DebtPayoffPlannerProps> = ({ initialTab = 'pay
                     <div
                       key={debt.id}
                       {...getDebtDragProps(debt.id)}
-                      className={`p-4 rounded-2xl bg-[#F4F6F9]/80 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800 space-y-3 group ${
+                      className={`p-4 rounded-2xl bg-[#F4F6F9]/80 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800 space-y-3 group flex flex-col justify-between ${
                         debts.length > 1 ? 'cursor-grab active:cursor-grabbing' : ''
                       } ${getDebtDragClassName(debt.id)}`}
                     >
@@ -854,7 +854,7 @@ const DebtPayoffPlanner: React.FC<DebtPayoffPlannerProps> = ({ initialTab = 'pay
                 </div>
               }
             >
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
                 {orderedCards.map((card) => {
                   const limit = Math.max(0, parseFloat(card.credit_limit) || 0);
                   const bal = Math.max(0, parseFloat(card.balance) || 0);
@@ -863,7 +863,7 @@ const DebtPayoffPlanner: React.FC<DebtPayoffPlannerProps> = ({ initialTab = 'pay
                     <div
                       key={card.id}
                       {...getCardDragProps(card.id)}
-                      className={`p-4 rounded-2xl bg-[#F4F6F9]/80 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800 space-y-2.5 group ${
+                      className={`p-4 rounded-2xl bg-[#F4F6F9]/80 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800 space-y-2.5 group flex flex-col justify-between ${
                         creditCards.length > 1 ? 'cursor-grab active:cursor-grabbing' : ''
                       } ${getCardDragClassName(card.id)}`}
                     >

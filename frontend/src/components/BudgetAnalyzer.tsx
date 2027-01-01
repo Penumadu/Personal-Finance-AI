@@ -552,8 +552,8 @@ const BudgetAnalyzer: React.FC = () => {
 
       {activeTab === 'overview' && (
         <div className="space-y-5">
-          {/* Row 1: Monthly Income-to-Surplus Hatched Funnel + Category Goal Tracking Folders */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* Row 1: Monthly Income-to-Surplus Funnel + Category Goal Tracking Folders */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
             <BentoFunnelCard
               className="lg:col-span-7"
               title="Monthly Income-to-Surplus Funnel"
@@ -785,14 +785,14 @@ const BudgetAnalyzer: React.FC = () => {
               ))}
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch">
               {orderedBills.map((bill) => {
                 const monthly = getRecurringBillMonthlyAmount(bill);
                 return (
                   <div
                     key={bill.id}
                     {...getBillDragProps(bill.id)}
-                    className={`p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 relative group ${
+                    className={`p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 relative group flex flex-col justify-between ${
                       recurringBills.length > 1 ? 'cursor-grab active:cursor-grabbing' : ''
                     } ${getBillDragClassName(bill.id)}`}
                   >

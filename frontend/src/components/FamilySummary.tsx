@@ -260,8 +260,8 @@ const FamilySummary: React.FC<FamilySummaryProps> = ({ onNavigate }) => {
         ]}
       />
 
-      {/* Bento Funnel + Striped Purple Channel Breakdown */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      {/* Bento Funnel + Multi-Color Channel Breakdown */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         <BentoFunnelCard
           className="lg:col-span-7"
           title="Balance Sheet Equity Breakdown"

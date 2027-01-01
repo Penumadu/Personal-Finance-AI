@@ -28,7 +28,7 @@ export const Card: React.FC<CardProps> = ({
 
   return (
     <section
-      className={`bg-white dark:bg-[#131722] border border-white/90 dark:border-slate-800/90 rounded-[24px] shadow-[0_10px_28px_-10px_rgba(15,23,42,0.07),0_1px_3px_rgba(15,23,42,0.03)] transition-colors duration-200 ${className}`}
+      className={`bg-white dark:bg-[#131722] border border-white/90 dark:border-slate-800/90 rounded-[24px] shadow-[0_10px_28px_-10px_rgba(15,23,42,0.07),0_1px_3px_rgba(15,23,42,0.03)] transition-colors duration-200 flex flex-col ${className}`}
     >
       {hasHeader && (
         <div className="px-5 sm:px-6 pt-5 pb-3 flex flex-wrap items-center justify-between gap-3">
@@ -80,7 +80,7 @@ export const Card: React.FC<CardProps> = ({
           {insightNote}
         </div>
       )}
-      <div className={noPadding ? '' : hasHeader ? 'px-5 sm:px-6 pb-5 sm:pb-6 pt-1' : 'p-5 sm:p-6'}>
+      <div className={noPadding ? 'flex-1 flex flex-col' : hasHeader ? 'px-5 sm:px-6 pb-5 sm:pb-6 pt-1 flex-1 flex flex-col' : 'p-5 sm:p-6 flex-1 flex flex-col'}>
         {children}
       </div>
     </section>
