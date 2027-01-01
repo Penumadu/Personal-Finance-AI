@@ -1056,6 +1056,9 @@ const MortgageAnalyzer: React.FC = () => {
                 const liveBal = snap ? snap.liveBalance : parseFloat(property.currentBalance) || 0;
                 const equity = snap ? snap.equityToday : (parseFloat(property.propertyValue) || 0) - liveBal;
                 const paidPct = snap && snap.originalBalance > 0 ? Math.min(100, (snap.principalPaidToDate / snap.originalBalance) * 100) : 0;
+                const liveRate = snap ? snap.effectiveInterestRate : parseFloat(property.interestRate) || 0;
+                const livePayment = snap && snap.currentMonthPayment > 0 ? snap.currentMonthPayment : parseFloat(property.monthlyPayment) || 0;
+                const renewalLabel = formatDateSafe(property.renewalDate, 'en-CA', { year: 'numeric', month: 'short', day: 'numeric' });
 
                 return (
                   <div
@@ -1135,14 +1138,23 @@ const MortgageAnalyzer: React.FC = () => {
                         <span className="font-bold tabular-nums text-slate-900 dark:text-white">{formatMoney(liveBal, currency)}</span>
                       </div>
                       <div>
-                        <span className="text-slate-500 dark:text-slate-400 block">Equity / Live Rate</span>
-                        <span className="font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">{formatMoney(equity, currency)}</span>
-                        <span className="text-slate-500 dark:text-slate-300 font-semibold">
-                          {' '}· {(snap ? snap.effectiveInterestRate : parseFloat(property.interestRate) || 0).toFixed(2)}%
+                        <span className="text-slate-500 dark:text-slate-400 block">Home Equity</span>
+                        <span className="font-bold tabular-nums text-emerald-600 dark:text-emerald-400">{formatMoney(equity, currency)}</span>
+                      </div>
+                    </div>
+
+                    {/* Bold Highlighted Key Mortgage Terms: Rate, Payment & Renewal */}
+                    <div className="mt-3 grid grid-cols-3 gap-1.5 text-xs">
+                      <div className="px-2.5 py-2 rounded-lg bg-indigo-50/90 dark:bg-indigo-950/50 border border-indigo-200/80 dark:border-indigo-800/70">
+                        <span className="block text-[10px] font-semibold uppercase tracking-wide text-indigo-600 dark:text-indigo-300">
+                          Rate
+                        </span>
+                        <span className="block font-extrabold tabular-nums text-indigo-950 dark:text-indigo-100 mt-0.5">
+                          {liveRate.toFixed(2)}%
                         </span>
                         {snap && (property.loanType === 'variable' || property.loanType === 'heloc') && Math.abs(snap.effectiveInterestRate - snap.baseInterestRate) >= 0.01 && (
                           <span
-                            className={`ml-1 text-[10px] font-bold px-1 py-0.5 rounded ${
+                            className={`inline-block mt-0.5 text-[9px] font-bold px-1 py-0.5 rounded ${
                               snap.effectiveInterestRate > snap.baseInterestRate
                                 ? 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
                                 : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
@@ -1153,14 +1165,36 @@ const MortgageAnalyzer: React.FC = () => {
                           </span>
                         )}
                       </div>
+                      <div className="px-2.5 py-2 rounded-lg bg-sky-50/90 dark:bg-sky-950/50 border border-sky-200/80 dark:border-sky-800/70">
+                        <span className="block text-[10px] font-semibold uppercase tracking-wide text-sky-600 dark:text-sky-300">
+                          Payment
+                        </span>
+                        <span className="block font-extrabold tabular-nums text-sky-950 dark:text-sky-100 mt-0.5 truncate">
+                          {formatMoney(livePayment, currency)}
+                        </span>
+                        <span className="block text-[9px] font-medium text-sky-700/80 dark:text-sky-300/80 capitalize">
+                          {property.paymentFrequency || 'monthly'}
+                        </span>
+                      </div>
+                      <div className="px-2.5 py-2 rounded-lg bg-amber-50/90 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/70">
+                        <span className="block text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300">
+                          Renewal
+                        </span>
+                        <span className="block font-extrabold tabular-nums text-amber-950 dark:text-amber-100 mt-0.5 truncate">
+                          {renewalLabel}
+                        </span>
+                      </div>
                     </div>
+
                     <div className="mt-2.5">
                       <div className="w-full h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
                         <div className="h-1.5 bg-blue-600 rounded-full" style={{ width: `${paidPct}%` }} />
                       </div>
                       <div className="mt-1 flex justify-between text-[11px] text-slate-500 dark:text-slate-400">
                         <span>{paidPct.toFixed(1)}% paid off</span>
-                        <span>Renewal: {formatDateSafe(property.renewalDate, 'en-CA', { year: 'numeric', month: 'short' })}</span>
+                        <span className="font-semibold text-slate-700 dark:text-slate-200">
+                          {formatMoney(livePayment, currency)}/mo
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -1200,6 +1234,49 @@ const MortgageAnalyzer: React.FC = () => {
                   )
                 }
               >
+                {/* Highlighted Current Interest Rate, Payment & Renewal Date Banner */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
+                  <div className="p-3.5 rounded-xl bg-indigo-50/90 dark:bg-indigo-950/45 border border-indigo-200/80 dark:border-indigo-800/70 flex items-center justify-between gap-2">
+                    <div>
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+                        Current Interest Rate
+                      </p>
+                      <p className="text-xl font-heading font-extrabold tabular-nums text-indigo-950 dark:text-white mt-0.5">
+                        {(inspectedRow?.effectiveRate ?? selectedSnapshot.effectiveInterestRate).toFixed(2)}%
+                      </p>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-indigo-100 text-indigo-800 dark:bg-indigo-900/70 dark:text-indigo-200">
+                      {selectedProperty.loanType}
+                    </span>
+                  </div>
+
+                  <div className="p-3.5 rounded-xl bg-sky-50/90 dark:bg-sky-950/45 border border-sky-200/80 dark:border-sky-800/70 flex items-center justify-between gap-2">
+                    <div>
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-300">
+                        Mortgage Payment
+                      </p>
+                      <p className="text-xl font-heading font-extrabold tabular-nums text-sky-950 dark:text-white mt-0.5">
+                        {formatMoney(inspectedRow?.payment || selectedSnapshot.currentMonthPayment || parseFloat(selectedProperty.monthlyPayment) || 0, currency, 2)}
+                      </p>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-sky-100 text-sky-800 dark:bg-sky-900/70 dark:text-sky-200">
+                      {selectedProperty.paymentFrequency || 'monthly'}
+                    </span>
+                  </div>
+
+                  <div className="p-3.5 rounded-xl bg-amber-50/90 dark:bg-amber-950/45 border border-amber-200/80 dark:border-amber-800/70 flex items-center justify-between gap-2">
+                    <div>
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                        Renewal Date
+                      </p>
+                      <p className="text-xl font-heading font-extrabold tabular-nums text-amber-950 dark:text-white mt-0.5">
+                        {formatDateSafe(selectedProperty.renewalDate, 'en-CA', { year: 'numeric', month: 'short', day: 'numeric' })}
+                      </p>
+                    </div>
+                    <Calendar className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-5">
                   <div className="p-3.5 rounded-xl bg-slate-900 dark:bg-slate-800 text-white">
                     <p className="text-[11px] text-slate-300 uppercase tracking-wider">Remaining Balance</p>
